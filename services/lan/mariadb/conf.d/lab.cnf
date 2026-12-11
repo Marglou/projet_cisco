@@ -1,0 +1,15 @@
+# Durcissement MariaDB (SEC-05) et journal d'audit (OBS-01)
+[mariadb]
+skip-name-resolve                 # comptes liés à des IP, pas à des noms (pas d'usurpation DNS)
+local-infile = 0                  # pas de LOAD DATA LOCAL INFILE
+max_connect_errors = 10
+max_connections = 50
+
+# Audit : connexions (y compris échouées), DCL (GRANT...) et DDL. Lu par Alloy (app="mariadb-audit").
+plugin_load_add = server_audit
+loose_server_audit_logging = ON
+loose_server_audit_events = CONNECT,QUERY_DCL,QUERY_DDL
+loose_server_audit_output_type = file
+loose_server_audit_file_path = /var/log/mysql-audit/server_audit.log
+loose_server_audit_file_rotate_size = 10000000
+loose_server_audit_file_rotations = 5

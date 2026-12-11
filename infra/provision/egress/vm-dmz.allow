@@ -1,0 +1,4 @@
+# Flux sortants autorisés depuis les conteneurs de vm-dmz (tout le reste est rejeté et journalisé)
+# src           dst             proto  port   justification
+172.30.10.10    192.168.56.10   tcp    3306   DVWA -> MariaDB (flux F4 / règle pfSense DMZ-01)
+172.30.12.10    192.168.56.10   tcp    3500   Alloy -> relais d'ingestion (flux F5 / DMZ-02)

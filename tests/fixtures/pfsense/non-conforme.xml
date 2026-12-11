@@ -1,0 +1,90 @@
+<?xml version="1.0"?>
+<!-- FIXTURE SYNTHÉTIQUE NON CONFORME : chaque écart ci-dessous DOIT être détecté par `check`.
+     Écarts : empreinte bcrypt en clair, syslog distant absent, règle WAN vers le LAN,
+     DMZ-01 élargie (DMZ net -> LAN net, tous ports), règle DMZ non déclarée.
+     Sert uniquement à tester tools/pfsense_config.py en CI. Ce n'est PAS une configuration restaurable. -->
+<pfsense>
+  <version>23.9</version>
+  <system>
+    <hostname>pfsense</hostname>
+    <domain>lab.local</domain>
+    <webgui>
+      <protocol>https</protocol>
+      <ssl-certref></ssl-certref>
+      <noantilockout></noantilockout>
+    </webgui>
+    <user>
+      <name>admin</name>
+      <bcrypt-hash>$2y$10$abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0</bcrypt-hash>
+      <authorizedkeys>__LAB_ADMIN_PUBKEY_B64__</authorizedkeys>
+    </user>
+  </system>
+  <interfaces>
+    <wan><enable></enable><if>em0</if><ipaddr>192.168.100.2</ipaddr><subnet>24</subnet><gateway>WANGW</gateway></wan>
+    <lan><enable></enable><if>em1</if><ipaddr>192.168.56.254</ipaddr><subnet>24</subnet></lan>
+    <opt1><descr><![CDATA[DMZ]]></descr><enable></enable><if>em2</if><ipaddr>10.10.10.254</ipaddr><subnet>24</subnet></opt1>
+  </interfaces>
+  <syslog>
+    <enable></enable>
+    <remoteserver></remoteserver>
+    <format>rfc5424</format>
+  </syslog>
+  <aliases>
+    <alias><name>H_VM_DMZ</name><type>host</type><address>10.10.10.10</address></alias>
+    <alias><name>H_VM_LAN</name><type>host</type><address>192.168.56.10</address></alias>
+    <alias><name>H_ADMIN</name><type>host</type><address>192.168.56.1</address></alias>
+    <alias><name>N_PRIVATE</name><type>network</type><address>10.0.0.0/8 172.16.0.0/12 192.168.0.0/16</address></alias>
+    <alias><name>P_WEB</name><type>port</type><address>80 443</address></alias>
+    <alias><name>P_FW_ADMIN</name><type>port</type><address>22 443</address></alias>
+    <alias><name>P_FW_INFRA</name><type>port</type><address>53 123</address></alias>
+  </aliases>
+  <nat>
+    <rule>
+      <source><any></any></source>
+      <destination><network>wanip</network><port>80</port></destination>
+      <protocol>tcp</protocol><target>H_VM_DMZ</target><local-port>80</local-port>
+      <interface>wan</interface><descr><![CDATA[[NAT-01] HTTP vers vm-dmz]]></descr>
+    </rule>
+    <rule>
+      <source><any></any></source>
+      <destination><network>wanip</network><port>443</port></destination>
+      <protocol>tcp</protocol><target>H_VM_DMZ</target><local-port>443</local-port>
+      <interface>wan</interface><descr><![CDATA[[NAT-02] HTTPS vers vm-dmz]]></descr>
+    </rule>
+  </nat>
+  <filter>
+    <rule><type>pass</type><interface>wan</interface><protocol>tcp</protocol><source><any></any></source>
+      <destination><address>H_VM_DMZ</address><port>80</port></destination><descr><![CDATA[NAT [NAT-01] HTTP vers vm-dmz]]></descr></rule>
+    <rule><type>pass</type><interface>wan</interface><protocol>tcp</protocol><source><any></any></source>
+      <destination><address>H_VM_DMZ</address><port>443</port></destination><descr><![CDATA[NAT [NAT-02] HTTPS vers vm-dmz]]></descr></rule>
+
+    <rule><type>pass</type><interface>wan</interface><protocol>tcp</protocol><source><any></any></source>
+      <destination><address>H_VM_LAN</address><port>22</port></destination><descr><![CDATA[SSH depuis Internet (temporaire)]]></descr></rule>
+
+    <rule><type>pass</type><interface>lan</interface><protocol>tcp</protocol><source><address>H_ADMIN</address></source>
+      <destination><network>(self)</network><port>P_FW_ADMIN</port></destination><descr><![CDATA[[LAN-01] Admin pfSense]]></descr></rule>
+    <rule><type>pass</type><interface>lan</interface><protocol>tcp/udp</protocol><source><network>lan</network></source>
+      <destination><network>(self)</network><port>P_FW_INFRA</port></destination><descr><![CDATA[[LAN-02] DNS NTP]]></descr></rule>
+    <rule><type>pass</type><interface>lan</interface><protocol>tcp</protocol><source><network>lan</network></source>
+      <destination><address>H_VM_DMZ</address><port>P_WEB</port></destination><descr><![CDATA[[LAN-03] Recette web]]></descr></rule>
+    <rule><type>pass</type><interface>lan</interface><protocol>tcp</protocol><source><address>H_VM_LAN</address></source>
+      <destination><address>H_VM_DMZ</address><port>22</port></destination><descr><![CDATA[[LAN-04] Bastion vers vm-dmz]]></descr></rule>
+    <rule><type>pass</type><interface>lan</interface><protocol>tcp</protocol><source><network>lan</network></source>
+      <destination><address>N_PRIVATE</address><not></not><port>P_WEB</port></destination><descr><![CDATA[[LAN-05] Sortie web]]></descr></rule>
+    <rule><type>block</type><interface>lan</interface><source><any></any></source><destination><any></any></destination>
+      <log></log><descr><![CDATA[[LAN-99] Refus explicite]]></descr></rule>
+
+    <rule><type>pass</type><interface>opt1</interface><protocol>tcp</protocol><source><network>opt1</network></source>
+      <destination><network>lan</network></destination><descr><![CDATA[[DMZ-01] DVWA vers MariaDB]]></descr></rule>
+    <rule><type>pass</type><interface>opt1</interface><protocol>tcp</protocol><source><address>H_VM_DMZ</address></source>
+      <destination><address>H_VM_LAN</address><port>3500</port></destination><descr><![CDATA[[DMZ-02] Journaux vers relais]]></descr></rule>
+    <rule><type>pass</type><interface>opt1</interface><protocol>tcp/udp</protocol><source><address>H_VM_DMZ</address></source>
+      <destination><network>(self)</network><port>P_FW_INFRA</port></destination><descr><![CDATA[[DMZ-03] DNS NTP]]></descr></rule>
+    <rule><type>pass</type><interface>opt1</interface><protocol>tcp</protocol><source><address>H_VM_DMZ</address></source>
+      <destination><address>N_PRIVATE</address><not></not><port>P_WEB</port></destination><descr><![CDATA[[DMZ-04] Sortie web]]></descr></rule>
+    <rule><type>pass</type><interface>opt1</interface><protocol>tcp</protocol><source><any></any></source>
+      <destination><any></any></destination><descr><![CDATA[debug]]></descr></rule>
+    <rule><type>block</type><interface>opt1</interface><source><any></any></source><destination><any></any></destination>
+      <log></log><descr><![CDATA[[DMZ-99] Refus explicite anti-rebond]]></descr></rule>
+  </filter>
+</pfsense>

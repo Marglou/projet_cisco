@@ -1,0 +1,49 @@
+// vm-dmz : agent de collecte. N'expose aucun port.
+// Envoie au relais d'ingestion du LAN (écriture seule, SDR-002) :
+//   - journal d'accès Nginx (JSON)                        app="nginx"
+//   - rejets du filtrage de sortie des conteneurs (noyau)  app="host-firewall"
+//   - sshd de la VM (accès d'administration)              app="sshd-dmz"
+
+loki.write "relay" {
+  endpoint {
+    url = sys.env("LOKI_RELAY_URL")
+  }
+}
+
+// --- Nginx
+local.file_match "nginx" {
+  path_targets = [{
+    "__path__" = "/var/log/nginx-json/access.log",
+    "app"      = "nginx",
+    "host"     = "vm-dmz",
+  }]
+}
+
+loki.source.file "nginx" {
+  targets    = local.file_match.nginx.targets
+  forward_to = [loki.write.relay.receiver]
+}
+
+// --- Noyau : seules les lignes LAB-EGRESS-DROP nous intéressent
+loki.source.journal "kernel" {
+  path       = "/var/log/journal"
+  matches    = "_TRANSPORT=kernel"
+  labels     = { app = "host-firewall", host = "vm-dmz" }
+  forward_to = [loki.process.kernel.receiver]
+}
+
+loki.process "kernel" {
+  stage.match {
+    selector = "{app=\"host-firewall\"} != \"LAB-EGRESS-DROP\""
+    action   = "drop"
+  }
+  forward_to = [loki.write.relay.receiver]
+}
+
+// --- sshd de vm-dmz
+loki.source.journal "sshd" {
+  path       = "/var/log/journal"
+  matches    = "_SYSTEMD_UNIT=ssh.service"
+  labels     = { app = "sshd-dmz", host = "vm-dmz" }
+  forward_to = [loki.write.relay.receiver]
+}

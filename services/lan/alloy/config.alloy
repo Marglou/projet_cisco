@@ -1,0 +1,68 @@
+// vm-lan : point d'entrée unique des journaux vers Loki (Loki lui-même n'est pas publié).
+// Le label « ingest » indique par quel canal une ligne est arrivée ; il est imposé ici, côté LAN :
+//   ingest="syslog"   pfSense (filterlog, suricata, système)   UDP 1514
+//   ingest="dmz-push" tout ce que pousse la DMZ                 HTTP 3500 (push seul)
+//   ingest="file"     fichiers locaux (audit MariaDB, bastion)
+// Les tableaux de bord filtrent pfSense sur ingest="syslog" : la DMZ ne peut pas forger
+// de faux journaux pare-feu (OBS-02, TEST-11).
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+// --- 1. pfSense : syslog RFC 5424 (Status > System Logs > Settings)
+loki.source.syslog "pfsense" {
+  listener {
+    address  = "0.0.0.0:1514"
+    protocol = "udp"
+    labels   = { ingest = "syslog", host = "pfsense" }
+  }
+  relabel_rules = loki.relabel.syslog.rules
+  forward_to    = [loki.write.loki.receiver]
+}
+
+loki.relabel "syslog" {
+  forward_to = []
+
+  rule {
+    source_labels = ["__syslog_message_app_name"]
+    target_label  = "app"
+  }
+
+  rule {
+    source_labels = ["__syslog_message_severity"]
+    target_label  = "level"
+  }
+}
+
+// --- 2. Relais d'ingestion de la DMZ : n'expose que l'API de push (pas de lecture possible)
+loki.source.api "dmz" {
+  http {
+    listen_address = "0.0.0.0"
+    listen_port    = 3500
+  }
+  forward_to = [loki.process.dmz.receiver]
+}
+
+loki.process "dmz" {
+  // Étiquettes imposées : écrasent celles envoyées par l'émetteur
+  stage.static_labels {
+    values = { ingest = "dmz-push", zone = "dmz" }
+  }
+  forward_to = [loki.write.loki.receiver]
+}
+
+// --- 3. Fichiers locaux
+local.file_match "lan" {
+  path_targets = [
+    { "__path__" = "/var/log/mysql-audit/server_audit.log", "app" = "mariadb-audit", "host" = "vm-lan", "ingest" = "file" },
+    { "__path__" = "/var/log/sshd/sshd.log", "app" = "sshd", "host" = "vm-lan", "ingest" = "file" },
+  ]
+}
+
+loki.source.file "lan" {
+  targets    = local.file_match.lan.targets
+  forward_to = [loki.write.loki.receiver]
+}

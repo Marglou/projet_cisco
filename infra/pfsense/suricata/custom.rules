@@ -1,0 +1,15 @@
+# Règles Suricata du lab — SID 9000001 à 9000099 (plage privée).
+# Déploiement : Services > Suricata > <interface> > Rules > custom.rules (copier-coller : MI-03).
+# Toute modification passe par une PR ; la CI vérifie la syntaxe et l'alignement avec config.xml.
+#
+# Scénario 2 (remédiation DET-02) : SID 9000001-9000004 passés de « alert » à « drop » (rev:2).
+# « drop » ne coupe le flux que sur une interface en IPS inline (WAN) ; en IDS (DMZ) il équivaut à « alert ».
+
+# --- WAN : attaques web contre DVWA (vues en clair sur le port 80 ; HTTPS est opaque, SDR-003)
+drop http any any -> $HOME_NET any (msg:"LAB DVWA - SQLi UNION SELECT dans l URI"; flow:established,to_server; http.uri; content:"select"; nocase; pcre:"/union(?:\s|\+|\/\*.*?\*\/)+(?:all(?:\s|\+)+)?select/i"; classtype:web-application-attack; sid:9000001; rev:2;)
+drop http any any -> $HOME_NET any (msg:"LAB DVWA - SQLi tautologie OR 1=1"; flow:established,to_server; http.uri; content:"or"; nocase; pcre:"/'(?:\s|\+)*or(?:\s|\+)+'?\d+'?(?:\s|\+)*=(?:\s|\+)*'?\d+/i"; classtype:web-application-attack; sid:9000002; rev:2;)
+drop http any any -> $HOME_NET any (msg:"LAB DVWA - injection de commande sur le parametre ip"; flow:established,to_server; http.method; content:"POST"; http.uri; content:"/vulnerabilities/exec"; http.request_body; content:"ip="; pcre:"/ip=[^&]*(?:%3B|\;|%7C|\||%26%26|&&|%60|`|%24%28|\$\()/i"; classtype:web-application-attack; sid:9000003; rev:2;)
+drop http any any -> $HOME_NET any (msg:"LAB DVWA - traversee de repertoire"; flow:established,to_server; http.uri.raw; content:"/vulnerabilities/fi"; pcre:"/(?:\.\.\/|\.\.%2f|%2e%2e%2f|%2e%2e\/)/i"; classtype:web-application-attack; sid:9000004; rev:2;)
+
+# --- DMZ : tentative de rebond vers le LAN hors flux autorisés (DVWA compromise)
+alert tcp 10.10.10.0/24 any -> 192.168.56.0/24 ![3306,3500] (msg:"LAB - DMZ vers LAN hors flux autorises (rebond)"; flow:to_server; flags:S; threshold:type limit, track by_src, count 5, seconds 60; classtype:attempted-recon; sid:9000010; rev:1;)

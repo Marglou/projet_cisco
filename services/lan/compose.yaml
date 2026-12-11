@@ -1,0 +1,169 @@
+# Pile LAN (vm-lan, 192.168.56.10) : MariaDB, bastion SSH, chaîne d'observabilité (Alloy, Loki, Grafana).
+# Chaque fonction a son propre réseau Compose : Grafana ne voit pas MariaDB, le bastion ne voit pas Loki.
+# Secrets : .env et secrets/ déposés par scripts/deploy.sh. Jamais versionnés.
+name: lab-lan
+
+x-common: &common
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  # ------------------------------------------------------------------ Données
+  mariadb-logs-init:
+    # Prépare le volume du journal d'audit pour l'utilisateur mysql (uid 999 dans l'image officielle)
+    image: busybox:1.37
+    command: ["sh", "-c", "chown 999:999 /var/log/mysql-audit && chmod 750 /var/log/mysql-audit"]
+    volumes:
+      - mariadb-audit:/var/log/mysql-audit
+    network_mode: none
+    restart: "no"
+
+  mariadb:
+    <<: *common
+    image: mariadb:11.4
+    container_name: lab-mariadb
+    depends_on:
+      mariadb-logs-init: { condition: service_completed_successfully }
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?MARIADB_ROOT_PASSWORD manquant}
+      MARIADB_ROOT_HOST: localhost # root inutilisable à distance (SEC-05)
+      DVWA_DB_PASSWORD: ${DVWA_DB_PASSWORD:?DVWA_DB_PASSWORD manquant}
+      DVWA_DB_ALLOWED_HOST: ${DVWA_DB_ALLOWED_HOST:-10.10.10.10}
+    ports:
+      - "192.168.56.10:3306:3306"
+    volumes:
+      - mariadb-data:/var/lib/mysql
+      - mariadb-audit:/var/log/mysql-audit
+      - ./mariadb/conf.d/lab.cnf:/etc/mysql/conf.d/lab.cnf:ro
+      - ./mariadb/initdb.d:/docker-entrypoint-initdb.d:ro
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
+    networks:
+      data: { ipv4_address: 172.30.20.10 }
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    mem_limit: 512m
+
+  # ------------------------------------------------------------------ Administration
+  bastion:
+    <<: *common
+    build: ./bastion
+    image: lab/bastion:1.0
+    container_name: lab-bastion
+    ports:
+      - "192.168.56.10:2222:2222"
+    secrets:
+      - admin_pubkey
+    volumes:
+      - bastion-hostkeys:/etc/ssh/keys
+      - bastion-logs:/var/log/sshd
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETUID, SETGID, SYS_CHROOT, KILL, AUDIT_WRITE]
+    networks:
+      admin: { ipv4_address: 172.30.22.10 }
+    healthcheck:
+      # pgrep -x échoue : sshd réécrit son titre (« sshd: /usr/sbin/sshd ... [listener] »)
+      test: ["CMD", "nc", "-z", "127.0.0.1", "2222"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    mem_limit: 64m
+    pids_limit: 50
+
+  # ------------------------------------------------------------------ Observabilité
+  loki:
+    <<: *common
+    image: grafana/loki:3.5.0
+    container_name: lab-loki
+    command: ["-config.file=/etc/loki/config.yaml"]
+    # Aucun port publié : seuls Alloy et Grafana (réseau obs) y accèdent (SDR-002)
+    volumes:
+      - ./loki/config.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    cap_drop: [ALL]
+    networks:
+      obs: { ipv4_address: 172.30.21.20 }
+    mem_limit: 512m
+
+  alloy:
+    <<: *common
+    image: grafana/alloy:v1.9.0
+    container_name: lab-alloy-lan
+    depends_on: [loki]
+    command:
+      - run
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/var/lib/alloy-state
+      - /etc/alloy/config.alloy
+    ports:
+      - "192.168.56.10:1514:1514/udp" # syslog pfSense (RFC 5424)
+      - "192.168.56.10:3500:3500" # relais d'ingestion de la DMZ (push uniquement)
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - mariadb-audit:/var/log/mysql-audit:ro
+      - bastion-logs:/var/log/sshd:ro
+      - alloy-state:/var/lib/alloy-state # chemin absent de l'image : volume créé par root (cap_drop ALL)
+    cap_drop: [ALL]
+    cap_add: [DAC_READ_SEARCH] # lecture seule des journaux d'autres utilisateurs
+    networks:
+      obs: { ipv4_address: 172.30.21.10 }
+    mem_limit: 256m
+
+  grafana:
+    <<: *common
+    image: grafana/grafana:12.0.0
+    container_name: lab-grafana
+    depends_on: [loki]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD manquant}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    ports:
+      - "192.168.56.10:3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    cap_drop: [ALL]
+    networks:
+      obs: { ipv4_address: 172.30.21.30 }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    mem_limit: 384m
+
+networks:
+  data:
+    ipam: { config: [{ subnet: 172.30.20.0/24 }] }
+  obs:
+    ipam: { config: [{ subnet: 172.30.21.0/24 }] }
+  admin:
+    ipam: { config: [{ subnet: 172.30.22.0/24 }] }
+
+volumes:
+  mariadb-data: {}
+  mariadb-audit: {}
+  bastion-hostkeys: {}
+  bastion-logs: {}
+  loki-data: {}
+  alloy-state: {}
+  grafana-data: {}
+
+secrets:
+  admin_pubkey:
+    file: ./secrets/admin_ed25519.pub

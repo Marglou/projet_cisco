@@ -1,0 +1,3 @@
+# Les scripts sourcent lib.sh via un chemin calculé : on suit les directives relatives au script
+source-path=SCRIPTDIR
+disable=SC1091

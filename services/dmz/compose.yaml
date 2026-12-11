@@ -1,0 +1,99 @@
+# Pile DMZ (vm-dmz, 10.10.10.10) : Nginx (seul service publié), DVWA (cible), Alloy (agent de logs).
+# Secrets : fichier .env déposé par scripts/deploy.sh (modèle : .env.example). Jamais versionné.
+name: lab-dmz
+
+x-common: &common
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  nginx:
+    <<: *common
+    image: nginx:1.28-alpine
+    container_name: lab-nginx
+    depends_on:
+      dvwa: { condition: service_healthy }
+    ports:
+      # Liés à l'IP de zone : jamais exposés sur la NIC de gestion Vagrant
+      - "10.10.10.10:80:80"
+      - "10.10.10.10:443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/tls:/etc/nginx/tls:ro
+      - nginx-logs:/var/log/nginx-json
+    read_only: true
+    tmpfs: [/var/cache/nginx, /run, /tmp]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, NET_BIND_SERVICE]
+    networks:
+      web: { ipv4_address: 172.30.10.5 }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/nginx-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    mem_limit: 128m
+    pids_limit: 100
+
+  dvwa:
+    <<: *common
+    # Image officielle du projet DVWA. Épingler par digest : docs/reproductibilite.md
+    image: ${DVWA_IMAGE:-ghcr.io/digininja/dvwa:latest}
+    container_name: lab-dvwa
+    environment:
+      DB_SERVER: ${DVWA_DB_SERVER:-192.168.56.10}
+      DB_PORT: "3306"
+      DB_DATABASE: dvwa
+      DB_USER: dvwa
+      DB_USERNAME: dvwa # nom de variable selon la version de l'image
+      DB_PASSWORD: ${DVWA_DB_PASSWORD:?DVWA_DB_PASSWORD manquant dans .env}
+      DEFAULT_SECURITY_LEVEL: low
+    # Aucun port publié : DVWA n'est joignable que par Nginx (réseau « web »)
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, NET_BIND_SERVICE, KILL]
+    networks:
+      web: { ipv4_address: 172.30.10.10 }
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/login.php') === false ? 1 : 0);"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    mem_limit: 256m
+    pids_limit: 200
+
+  alloy:
+    <<: *common
+    image: grafana/alloy:v1.9.0
+    container_name: lab-alloy-dmz
+    command:
+      - run
+      - --server.http.listen-addr=127.0.0.1:12345
+      - --storage.path=/var/lib/alloy-state
+      - /etc/alloy/config.alloy
+    environment:
+      LOKI_RELAY_URL: ${LOKI_RELAY_URL:-http://192.168.56.10:3500/loki/api/v1/push}
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - nginx-logs:/var/log/nginx-json:ro
+      - /var/log/journal:/var/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+      - alloy-state:/var/lib/alloy-state # chemin absent de l'image : volume créé par root (cap_drop ALL)
+    cap_drop: [ALL]
+    networks:
+      obs: { ipv4_address: 172.30.12.10 }
+    mem_limit: 256m
+
+networks:
+  web:
+    ipam: { config: [{ subnet: 172.30.10.0/24 }] }
+  obs:
+    ipam: { config: [{ subnet: 172.30.12.0/24 }] }
+
+volumes:
+  nginx-logs: {}
+  alloy-state: {}

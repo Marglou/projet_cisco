@@ -1,0 +1,3 @@
+# Flux sortants autorisés depuis les conteneurs de vm-lan (tout le reste est rejeté et journalisé)
+# src           dst             proto  port   justification
+172.30.22.10    10.10.10.10     tcp    22     Bastion -> administration de vm-dmz (flux F7 / règle pfSense LAN-04)

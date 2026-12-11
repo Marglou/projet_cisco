@@ -1,0 +1,108 @@
+# CI légère : contrôles syntaxiques, structurels et de conformité, sans VM.
+# Ce qui exige le lab (pfSense, segmentation réelle) est prouvé par scripts/validate.sh.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Scripts, YAML, Dockerfile, JSON
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: ShellCheck
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          git ls-files '*.sh' | xargs shellcheck -x
+      - name: yamllint
+        run: pip install --quiet yamllint && yamllint -c .yamllint.yaml .
+      - name: hadolint (bastion)
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: services/lan/bastion/Dockerfile
+      - name: Tableau de bord Grafana (JSON valide)
+        run: jq empty services/lan/grafana/dashboards/*.json
+
+  policy:
+    name: Politique pfSense (policy as code)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet pyyaml
+      - name: Le vérificateur accepte la fixture conforme
+        run: python3 tools/pfsense_config.py check tests/fixtures/pfsense/conforme.xml
+      - name: Le vérificateur rejette la fixture non conforme
+        run: "! python3 tools/pfsense_config.py check tests/fixtures/pfsense/non-conforme.xml"
+      - name: config.xml versionné conforme à policy.yaml (dès qu'il existe)
+        run: |
+          if [ -f infra/pfsense/config/config.xml ]; then
+            python3 tools/pfsense_config.py check infra/pfsense/config/config.xml
+          else
+            echo "::notice::infra/pfsense/config/config.xml pas encore versionné"
+          fi
+
+  configs:
+    name: Configurations des services
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compose (syntaxe + interpolation)
+        run: |
+          docker compose -f services/dmz/compose.yaml --env-file services/dmz/.env.example config -q
+          mkdir -p services/lan/secrets && ssh-keygen -q -t ed25519 -N '' -f /tmp/k && cp /tmp/k.pub services/lan/secrets/admin_ed25519.pub
+          docker compose -f services/lan/compose.yaml --env-file services/lan/.env.example config -q
+      - name: Nginx (nginx -t)
+        run: |
+          mkdir -p /tmp/tls && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+            -subj /CN=ci -keyout /tmp/tls/lab.key -out /tmp/tls/lab.crt 2>/dev/null
+          docker run --rm --add-host dvwa:127.0.0.1 --tmpfs /var/log/nginx-json \
+            -v "$PWD/services/dmz/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
+            -v "$PWD/services/dmz/nginx/conf.d:/etc/nginx/conf.d:ro" \
+            -v /tmp/tls:/etc/nginx/tls:ro nginx:1.28-alpine nginx -t
+      - name: Bastion (build + sshd -t)
+        run: |
+          docker build -q -t lab/bastion:ci services/lan/bastion
+          docker run --rm --entrypoint sh lab/bastion:ci -c \
+            'ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/keys/ssh_host_ed25519_key && /usr/sbin/sshd -t -f /etc/ssh/sshd_config'
+      - name: Alloy (syntaxe)
+        run: |
+          for f in services/dmz/alloy/config.alloy services/lan/alloy/config.alloy; do
+            docker run --rm -v "$PWD/$f:/c.alloy:ro" grafana/alloy:v1.9.0 fmt /c.alloy > /dev/null
+          done
+      - name: Loki (-verify-config)
+        run: docker run --rm -v "$PWD/services/lan/loki/config.yaml:/c.yaml:ro" grafana/loki:3.5.0 -config.file=/c.yaml -verify-config
+      - name: Règles Suricata personnalisées (suricata -T)
+        run: |
+          docker run --rm -v "$PWD/infra/pfsense/suricata:/rules:ro" jasonish/suricata:7.0 \
+            suricata -T -S /rules/custom.rules -l /tmp
+
+  secrets:
+    name: Absence de secrets (historique complet)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  supply-chain:
+    name: Scan des images (informatif)
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy (HIGH, CRITICAL)
+        run: |
+          for img in nginx:1.28-alpine mariadb:11.4 grafana/grafana:12.0.0 grafana/loki:3.5.0 grafana/alloy:v1.9.0 alpine:3.22; do
+            echo "::group::$img"
+            docker run --rm aquasec/trivy:latest image --quiet --severity HIGH,CRITICAL --exit-code 0 "$img"
+            echo "::endgroup::"
+          done

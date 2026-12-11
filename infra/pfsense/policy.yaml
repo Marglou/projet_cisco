@@ -1,0 +1,76 @@
+# Politique pfSense — l'INTENTION, versionnée et revue par Pull Request.
+# Le config.xml exporté de pfSense est l'ÉTAT ; tools/pfsense_config.py check vérifie l'un contre l'autre.
+#
+# Convention obligatoire : la description de chaque règle pfSense commence par son identifiant,
+# ex. « [DMZ-01] DVWA -> MariaDB ». Les règles associées aux NAT reprennent l'ID du NAT.
+#
+# Notation des extrémités (src / dst) :
+#   any            n'importe quelle adresse
+#   net:<if>       sous-réseau d'une interface   (pfSense : « LAN net », « DMZ net »)
+#   ip:<if>        adresse d'une interface        (pfSense : « WAN address »)
+#   self           « This Firewall »
+#   <ALIAS> | IP   alias ou adresse ; préfixe « ! » = négation
+# Ports : numéro unique ou alias de ports. Les règles sont évaluées dans l'ordre (first match).
+version: 1
+
+interfaces:
+  wan: { device: em0, zone: WAN, address: 192.168.100.2/24, gateway: 192.168.100.1 }
+  lan: { device: em1, zone: LAN, address: 192.168.56.254/24 }
+  opt1: { device: em2, zone: DMZ, descr: DMZ, address: 10.10.10.254/24 }
+
+aliases:
+  H_VM_DMZ: { type: host, values: [10.10.10.10], descr: "vm-dmz (Nginx, DVWA)" }
+  H_VM_LAN: { type: host, values: [192.168.56.10], descr: "vm-lan (MariaDB, bastion, observabilité)" }
+  H_ADMIN: { type: host, values: [192.168.56.1], descr: "Poste d'administration (hôte)" }
+  N_PRIVATE: { type: network, values: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16], descr: "RFC 1918" }
+  P_WEB: { type: port, values: ["80", "443"] }
+  P_FW_ADMIN: { type: port, values: ["22", "443"] }
+  P_FW_INFRA: { type: port, values: ["53", "123"] }
+
+nat:
+  - { id: NAT-01, interface: wan, protocol: tcp, dst: "ip:wan", dst_port: "80", target: H_VM_DMZ, local_port: "80", flow: F1 }
+  - { id: NAT-02, interface: wan, protocol: tcp, dst: "ip:wan", dst_port: "443", target: H_VM_DMZ, local_port: "443", flow: F1 }
+
+rules:
+  # WAN : uniquement les règles associées aux NAT. Tout le reste : blocage implicite, journalisé.
+  wan:
+    - { id: NAT-01, action: pass, protocol: tcp, src: any, dst: H_VM_DMZ, port: "80", flow: F1 }
+    - { id: NAT-02, action: pass, protocol: tcp, src: any, dst: H_VM_DMZ, port: "443", flow: F1 }
+
+  # LAN : plus de « LAN -> any » ; chaque besoin est explicite.
+  lan:
+    - { id: LAN-01, action: pass, protocol: tcp, src: H_ADMIN, dst: self, port: P_FW_ADMIN, flow: F8, why: "Admin pfSense depuis le poste admin seul" }
+    - { id: LAN-02, action: pass, protocol: tcp/udp, src: "net:lan", dst: self, port: P_FW_INFRA, flow: F9, why: "DNS et NTP fournis par pfSense" }
+    - { id: LAN-03, action: pass, protocol: tcp, src: "net:lan", dst: H_VM_DMZ, port: P_WEB, flow: F6, why: "Recette du site depuis l'interne" }
+    - { id: LAN-04, action: pass, protocol: tcp, src: H_VM_LAN, dst: H_VM_DMZ, port: "22", flow: F7, why: "Bastion -> administration de vm-dmz" }
+    - { id: LAN-05, action: pass, protocol: tcp, src: "net:lan", dst: "!N_PRIVATE", port: P_WEB, flow: F10, why: "Mises à jour, images Docker" }
+    - { id: LAN-99, action: block, src: any, dst: any, log: true, why: "Refus explicite et journalisé" }
+
+  # DMZ : la zone exposée n'a presque aucun droit.
+  opt1:
+    - { id: DMZ-01, action: pass, protocol: tcp, src: H_VM_DMZ, dst: H_VM_LAN, port: "3306", flow: F4, why: "DVWA -> MariaDB" }
+    - { id: DMZ-02, action: pass, protocol: tcp, src: H_VM_DMZ, dst: H_VM_LAN, port: "3500", flow: F5, why: "Journaux -> relais d'ingestion (push seul)" }
+    - { id: DMZ-03, action: pass, protocol: tcp/udp, src: H_VM_DMZ, dst: self, port: P_FW_INFRA, flow: F9, why: "DNS et NTP" }
+    - { id: DMZ-04, action: pass, protocol: tcp, src: H_VM_DMZ, dst: "!N_PRIVATE", port: P_WEB, flow: F10, why: "Images Docker, paquets (voir limite L-04)" }
+    - { id: DMZ-99, action: block, src: any, dst: any, log: true, why: "Refus explicite et journalisé (anti-rebond)" }
+
+invariants:
+  # Aucune règle « pass » sur le WAN ne peut viser autre chose que ces destinations
+  wan_pass_destinations: [H_VM_DMZ]
+  # pfSense doit envoyer ses journaux au collecteur du LAN
+  syslog_remote: "192.168.56.10:1514"
+  # La règle anti-lockout implicite est remplacée par LAN-01 (plus stricte)
+  antilockout_disabled: true
+  # Le WAN du lab est en adressage privé : « Block private networks » doit être désactivé
+  wan_blockpriv: false
+  forbid_floating_pass: true
+
+suricata:
+  custom_rules: infra/pfsense/suricata/custom.rules
+  # mode : ids (Block Offenders décoché) | ips_legacy | ips_inline
+  # La remédiation du scénario 2 passe wan à ips_inline : modifier ici, dans le même commit.
+  # eve_syslog : sortie EVE JSON vers syslog (alertes) -> seul chemin vers Loki. Syslog tronque
+  # vers 1024 octets : payload, packet, metadata et bloc HTTP des alertes doivent être désactivés.
+  interfaces:
+    wan: { mode: ips_inline, eve_syslog: true } # scénario 2 : remédiation DET-02
+    opt1: { mode: ids, eve_syslog: true }

@@ -1,0 +1,110 @@
+<?xml version="1.0"?>
+<!-- FIXTURE SYNTHÉTIQUE : extrait minimal au format config.xml pfSense, conforme à policy.yaml.
+     Sert uniquement à tester tools/pfsense_config.py en CI. Ce n'est PAS une configuration restaurable. -->
+<pfsense>
+  <version>23.9</version>
+  <system>
+    <hostname>pfsense</hostname>
+    <domain>lab.local</domain>
+    <webgui>
+      <protocol>https</protocol>
+      <ssl-certref></ssl-certref>
+      <noantilockout></noantilockout>
+    </webgui>
+    <user>
+      <name>admin</name>
+      <bcrypt-hash>__LAB_ADMIN_BCRYPT__</bcrypt-hash>
+      <authorizedkeys>__LAB_ADMIN_PUBKEY_B64__</authorizedkeys>
+    </user>
+  </system>
+  <interfaces>
+    <wan><enable></enable><if>em0</if><ipaddr>192.168.100.2</ipaddr><subnet>24</subnet><gateway>WANGW</gateway></wan>
+    <lan><enable></enable><if>em1</if><ipaddr>192.168.56.254</ipaddr><subnet>24</subnet></lan>
+    <opt1><descr><![CDATA[DMZ]]></descr><enable></enable><if>em2</if><ipaddr>10.10.10.254</ipaddr><subnet>24</subnet></opt1>
+  </interfaces>
+  <syslog>
+    <enable></enable>
+    <remoteserver>192.168.56.10:1514</remoteserver>
+    <format>rfc5424</format>
+  </syslog>
+  <aliases>
+    <alias><name>H_VM_DMZ</name><type>host</type><address>10.10.10.10</address></alias>
+    <alias><name>H_VM_LAN</name><type>host</type><address>192.168.56.10</address></alias>
+    <alias><name>H_ADMIN</name><type>host</type><address>192.168.56.1</address></alias>
+    <alias><name>N_PRIVATE</name><type>network</type><address>10.0.0.0/8 172.16.0.0/12 192.168.0.0/16</address></alias>
+    <alias><name>P_WEB</name><type>port</type><address>80 443</address></alias>
+    <alias><name>P_FW_ADMIN</name><type>port</type><address>22 443</address></alias>
+    <alias><name>P_FW_INFRA</name><type>port</type><address>53 123</address></alias>
+  </aliases>
+  <nat>
+    <rule>
+      <source><any></any></source>
+      <destination><network>wanip</network><port>80</port></destination>
+      <protocol>tcp</protocol><target>H_VM_DMZ</target><local-port>80</local-port>
+      <interface>wan</interface><descr><![CDATA[[NAT-01] HTTP vers vm-dmz]]></descr>
+    </rule>
+    <rule>
+      <source><any></any></source>
+      <destination><network>wanip</network><port>443</port></destination>
+      <protocol>tcp</protocol><target>H_VM_DMZ</target><local-port>443</local-port>
+      <interface>wan</interface><descr><![CDATA[[NAT-02] HTTPS vers vm-dmz]]></descr>
+    </rule>
+  </nat>
+  <filter>
+    <rule><type>pass</type><interface>wan</interface><protocol>tcp</protocol><source><any></any></source>
+      <destination><address>H_VM_DMZ</address><port>80</port></destination><descr><![CDATA[NAT [NAT-01] HTTP vers vm-dmz]]></descr></rule>
+    <rule><type>pass</type><interface>wan</interface><protocol>tcp</protocol><source><any></any></source>
+      <destination><address>H_VM_DMZ</address><port>443</port></destination><descr><![CDATA[NAT [NAT-02] HTTPS vers vm-dmz]]></descr></rule>
+
+    <rule><type>pass</type><interface>lan</interface><protocol>tcp</protocol><source><address>H_ADMIN</address></source>
+      <destination><network>(self)</network><port>P_FW_ADMIN</port></destination><descr><![CDATA[[LAN-01] Admin pfSense]]></descr></rule>
+    <rule><type>pass</type><interface>lan</interface><protocol>tcp/udp</protocol><source><network>lan</network></source>
+      <destination><network>(self)</network><port>P_FW_INFRA</port></destination><descr><![CDATA[[LAN-02] DNS NTP]]></descr></rule>
+    <rule><type>pass</type><interface>lan</interface><protocol>tcp</protocol><source><network>lan</network></source>
+      <destination><address>H_VM_DMZ</address><port>P_WEB</port></destination><descr><![CDATA[[LAN-03] Recette web]]></descr></rule>
+    <rule><type>pass</type><interface>lan</interface><protocol>tcp</protocol><source><address>H_VM_LAN</address></source>
+      <destination><address>H_VM_DMZ</address><port>22</port></destination><descr><![CDATA[[LAN-04] Bastion vers vm-dmz]]></descr></rule>
+    <rule><type>pass</type><interface>lan</interface><protocol>tcp</protocol><source><network>lan</network></source>
+      <destination><address>N_PRIVATE</address><not></not><port>P_WEB</port></destination><descr><![CDATA[[LAN-05] Sortie web]]></descr></rule>
+    <rule><type>block</type><interface>lan</interface><source><any></any></source><destination><any></any></destination>
+      <log></log><descr><![CDATA[[LAN-99] Refus explicite]]></descr></rule>
+
+    <rule><type>pass</type><interface>opt1</interface><protocol>tcp</protocol><source><address>H_VM_DMZ</address></source>
+      <destination><address>H_VM_LAN</address><port>3306</port></destination><descr><![CDATA[[DMZ-01] DVWA vers MariaDB]]></descr></rule>
+    <rule><type>pass</type><interface>opt1</interface><protocol>tcp</protocol><source><address>H_VM_DMZ</address></source>
+      <destination><address>H_VM_LAN</address><port>3500</port></destination><descr><![CDATA[[DMZ-02] Journaux vers relais]]></descr></rule>
+    <rule><type>pass</type><interface>opt1</interface><protocol>tcp/udp</protocol><source><address>H_VM_DMZ</address></source>
+      <destination><network>(self)</network><port>P_FW_INFRA</port></destination><descr><![CDATA[[DMZ-03] DNS NTP]]></descr></rule>
+    <rule><type>pass</type><interface>opt1</interface><protocol>tcp</protocol><source><address>H_VM_DMZ</address></source>
+      <destination><address>N_PRIVATE</address><not></not><port>P_WEB</port></destination><descr><![CDATA[[DMZ-04] Sortie web]]></descr></rule>
+    <rule><type>block</type><interface>opt1</interface><source><any></any></source><destination><any></any></destination>
+      <log></log><descr><![CDATA[[DMZ-99] Refus explicite anti-rebond]]></descr></rule>
+  </filter>
+  <installedpackages>
+    <!-- customrules = base64 de infra/pfsense/suricata/custom.rules : à régénérer si ce fichier change -->
+    <suricata>
+      <rule>
+        <interface>wan</interface>
+        <enable>on</enable>
+        <descr>WAN</descr>
+        <blockoffenders>on</blockoffenders>
+        <ips_mode>ips_mode_inline</ips_mode>
+        <enable_eve_log>on</enable_eve_log>
+        <eve_output_type>syslog</eve_output_type>
+        <eve_log_alerts>on</eve_log_alerts>
+        <customrules>IyBSw6hnbGVzIFN1cmljYXRhIGR1IGxhYiDigJQgU0lEIDkwMDAwMDEgw6AgOTAwMDA5OSAocGxhZ2UgcHJpdsOpZSkuCiMgRMOpcGxvaWVtZW50IDogU2VydmljZXMgPiBTdXJpY2F0YSA+IDxpbnRlcmZhY2U+ID4gUnVsZXMgPiBjdXN0b20ucnVsZXMgKGNvcGllci1jb2xsZXIgOiBNSS0wMykuCiMgVG91dGUgbW9kaWZpY2F0aW9uIHBhc3NlIHBhciB1bmUgUFIgOyBsYSBDSSB2w6lyaWZpZSBsYSBzeW50YXhlIGV0IGwnYWxpZ25lbWVudCBhdmVjIGNvbmZpZy54bWwuCiMKIyBTY8OpbmFyaW8gMiAocmVtw6lkaWF0aW9uIERFVC0wMikgOiBTSUQgOTAwMDAwMS05MDAwMDA0IHBhc3PDqXMgZGUgwqsgYWxlcnQgwrsgw6AgwqsgZHJvcCDCuyAocmV2OjIpLgojIMKrIGRyb3AgwrsgbmUgY291cGUgbGUgZmx1eCBxdWUgc3VyIHVuZSBpbnRlcmZhY2UgZW4gSVBTIGlubGluZSAoV0FOKSA7IGVuIElEUyAoRE1aKSBpbCDDqXF1aXZhdXQgw6AgwqsgYWxlcnQgwrsuCgojIC0tLSBXQU4gOiBhdHRhcXVlcyB3ZWIgY29udHJlIERWV0EgKHZ1ZXMgZW4gY2xhaXIgc3VyIGxlIHBvcnQgODAgOyBIVFRQUyBlc3Qgb3BhcXVlLCBTRFItMDAzKQpkcm9wIGh0dHAgYW55IGFueSAtPiAkSE9NRV9ORVQgYW55IChtc2c6IkxBQiBEVldBIC0gU1FMaSBVTklPTiBTRUxFQ1QgZGFucyBsIFVSSSI7IGZsb3c6ZXN0YWJsaXNoZWQsdG9fc2VydmVyOyBodHRwLnVyaTsgY29udGVudDoic2VsZWN0Ijsgbm9jYXNlOyBwY3JlOiIvdW5pb24oPzpcc3xcK3xcL1wqLio/XCpcLykrKD86YWxsKD86XHN8XCspKyk/c2VsZWN0L2kiOyBjbGFzc3R5cGU6d2ViLWFwcGxpY2F0aW9uLWF0dGFjazsgc2lkOjkwMDAwMDE7IHJldjoyOykKZHJvcCBodHRwIGFueSBhbnkgLT4gJEhPTUVfTkVUIGFueSAobXNnOiJMQUIgRFZXQSAtIFNRTGkgdGF1dG9sb2dpZSBPUiAxPTEiOyBmbG93OmVzdGFibGlzaGVkLHRvX3NlcnZlcjsgaHR0cC51cmk7IGNvbnRlbnQ6Im9yIjsgbm9jYXNlOyBwY3JlOiIvJyg/OlxzfFwrKSpvcig/OlxzfFwrKSsnP1xkKyc/KD86XHN8XCspKj0oPzpcc3xcKykqJz9cZCsvaSI7IGNsYXNzdHlwZTp3ZWItYXBwbGljYXRpb24tYXR0YWNrOyBzaWQ6OTAwMDAwMjsgcmV2OjI7KQpkcm9wIGh0dHAgYW55IGFueSAtPiAkSE9NRV9ORVQgYW55IChtc2c6IkxBQiBEVldBIC0gaW5qZWN0aW9uIGRlIGNvbW1hbmRlIHN1ciBsZSBwYXJhbWV0cmUgaXAiOyBmbG93OmVzdGFibGlzaGVkLHRvX3NlcnZlcjsgaHR0cC5tZXRob2Q7IGNvbnRlbnQ6IlBPU1QiOyBodHRwLnVyaTsgY29udGVudDoiL3Z1bG5lcmFiaWxpdGllcy9leGVjIjsgaHR0cC5yZXF1ZXN0X2JvZHk7IGNvbnRlbnQ6ImlwPSI7IHBjcmU6Ii9pcD1bXiZdKig/OiUzQnxcO3wlN0N8XHx8JTI2JTI2fCYmfCU2MHxgfCUyNCUyOHxcJFwoKS9pIjsgY2xhc3N0eXBlOndlYi1hcHBsaWNhdGlvbi1hdHRhY2s7IHNpZDo5MDAwMDAzOyByZXY6MjspCmRyb3AgaHR0cCBhbnkgYW55IC0+ICRIT01FX05FVCBhbnkgKG1zZzoiTEFCIERWV0EgLSB0cmF2ZXJzZWUgZGUgcmVwZXJ0b2lyZSI7IGZsb3c6ZXN0YWJsaXNoZWQsdG9fc2VydmVyOyBodHRwLnVyaS5yYXc7IGNvbnRlbnQ6Ii92dWxuZXJhYmlsaXRpZXMvZmkiOyBwY3JlOiIvKD86XC5cLlwvfFwuXC4lMmZ8JTJlJTJlJTJmfCUyZSUyZVwvKS9pIjsgY2xhc3N0eXBlOndlYi1hcHBsaWNhdGlvbi1hdHRhY2s7IHNpZDo5MDAwMDA0OyByZXY6MjspCgojIC0tLSBETVogOiB0ZW50YXRpdmUgZGUgcmVib25kIHZlcnMgbGUgTEFOIGhvcnMgZmx1eCBhdXRvcmlzw6lzIChEVldBIGNvbXByb21pc2UpCmFsZXJ0IHRjcCAxMC4xMC4xMC4wLzI0IGFueSAtPiAxOTIuMTY4LjU2LjAvMjQgIVszMzA2LDM1MDBdIChtc2c6IkxBQiAtIERNWiB2ZXJzIExBTiBob3JzIGZsdXggYXV0b3Jpc2VzIChyZWJvbmQpIjsgZmxvdzp0b19zZXJ2ZXI7IGZsYWdzOlM7IHRocmVzaG9sZDp0eXBlIGxpbWl0LCB0cmFjayBieV9zcmMsIGNvdW50IDUsIHNlY29uZHMgNjA7IGNsYXNzdHlwZTphdHRlbXB0ZWQtcmVjb247IHNpZDo5MDAwMDEwOyByZXY6MTspCg==</customrules>
+      </rule>
+      <rule>
+        <interface>opt1</interface>
+        <enable>on</enable>
+        <descr>DMZ</descr>
+        <blockoffenders>off</blockoffenders>
+        <ips_mode>ips_mode_legacy</ips_mode>
+        <enable_eve_log>on</enable_eve_log>
+        <eve_output_type>syslog</eve_output_type>
+        <eve_log_alerts>on</eve_log_alerts>
+        <customrules>IyBSw6hnbGVzIFN1cmljYXRhIGR1IGxhYiDigJQgU0lEIDkwMDAwMDEgw6AgOTAwMDA5OSAocGxhZ2UgcHJpdsOpZSkuCiMgRMOpcGxvaWVtZW50IDogU2VydmljZXMgPiBTdXJpY2F0YSA+IDxpbnRlcmZhY2U+ID4gUnVsZXMgPiBjdXN0b20ucnVsZXMgKGNvcGllci1jb2xsZXIgOiBNSS0wMykuCiMgVG91dGUgbW9kaWZpY2F0aW9uIHBhc3NlIHBhciB1bmUgUFIgOyBsYSBDSSB2w6lyaWZpZSBsYSBzeW50YXhlIGV0IGwnYWxpZ25lbWVudCBhdmVjIGNvbmZpZy54bWwuCiMKIyBTY8OpbmFyaW8gMiAocmVtw6lkaWF0aW9uIERFVC0wMikgOiBTSUQgOTAwMDAwMS05MDAwMDA0IHBhc3PDqXMgZGUgwqsgYWxlcnQgwrsgw6AgwqsgZHJvcCDCuyAocmV2OjIpLgojIMKrIGRyb3AgwrsgbmUgY291cGUgbGUgZmx1eCBxdWUgc3VyIHVuZSBpbnRlcmZhY2UgZW4gSVBTIGlubGluZSAoV0FOKSA7IGVuIElEUyAoRE1aKSBpbCDDqXF1aXZhdXQgw6AgwqsgYWxlcnQgwrsuCgojIC0tLSBXQU4gOiBhdHRhcXVlcyB3ZWIgY29udHJlIERWV0EgKHZ1ZXMgZW4gY2xhaXIgc3VyIGxlIHBvcnQgODAgOyBIVFRQUyBlc3Qgb3BhcXVlLCBTRFItMDAzKQpkcm9wIGh0dHAgYW55IGFueSAtPiAkSE9NRV9ORVQgYW55IChtc2c6IkxBQiBEVldBIC0gU1FMaSBVTklPTiBTRUxFQ1QgZGFucyBsIFVSSSI7IGZsb3c6ZXN0YWJsaXNoZWQsdG9fc2VydmVyOyBodHRwLnVyaTsgY29udGVudDoic2VsZWN0Ijsgbm9jYXNlOyBwY3JlOiIvdW5pb24oPzpcc3xcK3xcL1wqLio/XCpcLykrKD86YWxsKD86XHN8XCspKyk/c2VsZWN0L2kiOyBjbGFzc3R5cGU6d2ViLWFwcGxpY2F0aW9uLWF0dGFjazsgc2lkOjkwMDAwMDE7IHJldjoyOykKZHJvcCBodHRwIGFueSBhbnkgLT4gJEhPTUVfTkVUIGFueSAobXNnOiJMQUIgRFZXQSAtIFNRTGkgdGF1dG9sb2dpZSBPUiAxPTEiOyBmbG93OmVzdGFibGlzaGVkLHRvX3NlcnZlcjsgaHR0cC51cmk7IGNvbnRlbnQ6Im9yIjsgbm9jYXNlOyBwY3JlOiIvJyg/OlxzfFwrKSpvcig/OlxzfFwrKSsnP1xkKyc/KD86XHN8XCspKj0oPzpcc3xcKykqJz9cZCsvaSI7IGNsYXNzdHlwZTp3ZWItYXBwbGljYXRpb24tYXR0YWNrOyBzaWQ6OTAwMDAwMjsgcmV2OjI7KQpkcm9wIGh0dHAgYW55IGFueSAtPiAkSE9NRV9ORVQgYW55IChtc2c6IkxBQiBEVldBIC0gaW5qZWN0aW9uIGRlIGNvbW1hbmRlIHN1ciBsZSBwYXJhbWV0cmUgaXAiOyBmbG93OmVzdGFibGlzaGVkLHRvX3NlcnZlcjsgaHR0cC5tZXRob2Q7IGNvbnRlbnQ6IlBPU1QiOyBodHRwLnVyaTsgY29udGVudDoiL3Z1bG5lcmFiaWxpdGllcy9leGVjIjsgaHR0cC5yZXF1ZXN0X2JvZHk7IGNvbnRlbnQ6ImlwPSI7IHBjcmU6Ii9pcD1bXiZdKig/OiUzQnxcO3wlN0N8XHx8JTI2JTI2fCYmfCU2MHxgfCUyNCUyOHxcJFwoKS9pIjsgY2xhc3N0eXBlOndlYi1hcHBsaWNhdGlvbi1hdHRhY2s7IHNpZDo5MDAwMDAzOyByZXY6MjspCmRyb3AgaHR0cCBhbnkgYW55IC0+ICRIT01FX05FVCBhbnkgKG1zZzoiTEFCIERWV0EgLSB0cmF2ZXJzZWUgZGUgcmVwZXJ0b2lyZSI7IGZsb3c6ZXN0YWJsaXNoZWQsdG9fc2VydmVyOyBodHRwLnVyaS5yYXc7IGNvbnRlbnQ6Ii92dWxuZXJhYmlsaXRpZXMvZmkiOyBwY3JlOiIvKD86XC5cLlwvfFwuXC4lMmZ8JTJlJTJlJTJmfCUyZSUyZVwvKS9pIjsgY2xhc3N0eXBlOndlYi1hcHBsaWNhdGlvbi1hdHRhY2s7IHNpZDo5MDAwMDA0OyByZXY6MjspCgojIC0tLSBETVogOiB0ZW50YXRpdmUgZGUgcmVib25kIHZlcnMgbGUgTEFOIGhvcnMgZmx1eCBhdXRvcmlzw6lzIChEVldBIGNvbXByb21pc2UpCmFsZXJ0IHRjcCAxMC4xMC4xMC4wLzI0IGFueSAtPiAxOTIuMTY4LjU2LjAvMjQgIVszMzA2LDM1MDBdIChtc2c6IkxBQiAtIERNWiB2ZXJzIExBTiBob3JzIGZsdXggYXV0b3Jpc2VzIChyZWJvbmQpIjsgZmxvdzp0b19zZXJ2ZXI7IGZsYWdzOlM7IHRocmVzaG9sZDp0eXBlIGxpbWl0LCB0cmFjayBieV9zcmMsIGNvdW50IDUsIHNlY29uZHMgNjA7IGNsYXNzdHlwZTphdHRlbXB0ZWQtcmVjb247IHNpZDo5MDAwMDEwOyByZXY6MTspCg==</customrules>
+      </rule>
+    </suricata>
+  </installedpackages>
+</pfsense>

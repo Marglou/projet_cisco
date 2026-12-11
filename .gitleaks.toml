@@ -1,0 +1,17 @@
+title = "Configuration gitleaks du lab"
+
+# On garde l'ensemble des règles par défaut de gitleaks.
+[extend]
+useDefault = true
+
+# Liste blanche : fichiers dont les « secrets » sont volontairement factices.
+#  - *.env.example : modèles de configuration (valeurs « changeme-… », jamais déployées telles quelles)
+#  - fixtures pfSense : XML de test, dont une fausse empreinte bcrypt sert à prouver que
+#    l'outil de conformité détecte bien un secret oublié.
+# Les vrais secrets vivent dans .secrets/ (ignoré par Git) ; le config.xml versionné est nettoyé.
+[allowlist]
+description = "Modèles et données de test aux valeurs volontairement factices"
+paths = [
+  '''.*\.env\.example$''',
+  '''tests/fixtures/pfsense/.*\.xml$''',
+]
