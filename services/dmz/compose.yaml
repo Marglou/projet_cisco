@@ -42,7 +42,8 @@ services:
   dvwa:
     <<: *common
     # Image officielle du projet DVWA. Épingler par digest : docs/reproductibilite.md
-    image: ${DVWA_IMAGE:-ghcr.io/digininja/dvwa:latest}
+    # Épinglé par digest (reproductibilité) : surcharge possible via DVWA_IMAGE dans dmz.env.
+    image: ${DVWA_IMAGE:-ghcr.io/digininja/dvwa@sha256:563ed76f172b2199824bf02a091c22187f9b3771ad022a887979e0bf34ed9d1d}
     container_name: lab-dvwa
     environment:
       DB_SERVER: ${DVWA_DB_SERVER:-192.168.56.10}

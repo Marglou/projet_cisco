@@ -42,7 +42,7 @@ Pistes pour réduire MI-01/02 : chargement automatique du `config.xml` depuis un
 | Box Kali | `kalilinux/rolling`, version à relever | idem |
 | Docker Engine | relevé par `record-versions.sh` | `DOCKER_VERSION` (facultatif) dans `docker.sh` |
 | nginx | 1.28-alpine | tag |
-| DVWA | `ghcr.io/digininja/dvwa:latest` | **à épingler par digest** (`DVWA_IMAGE` dans `dmz.env`) |
+| DVWA | `ghcr.io/digininja/dvwa@sha256:563ed76f…9d1d` | épinglé par digest (surcharge : `DVWA_IMAGE` dans `dmz.env`) |
 | MariaDB | 11.4 (LTS) | tag |
 | Grafana / Loki / Alloy | 12.0.0 / 3.5.0 / v1.9.0 | tags |
 | Bastion | alpine:3.22 + openssh | tag de base |

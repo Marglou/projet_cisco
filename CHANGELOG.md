@@ -19,6 +19,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions sém
 
 ### Modifié
 - Scénario 2 (remédiation DET-02) : Suricata WAN en IPS inline, SID 9000001-9000004 en `drop` (rev:2). TEST-12.a FAIL → PASS, 60/60 sans régression (preuves avant/après : `evidence/scenarios/s2/`).
+- Image DVWA épinglée par digest (`@sha256:563ed76f…`) au lieu de `:latest` : déploiement déterministe (reproductibilité). Surcharge possible via `DVWA_IMAGE`.
 
 ### Corrigé (première exécution réelle, 2026-12-11)
 - Suricata : alertes HTTP tronquées par syslog (~1024 octets, JSON invalide, panneaux sous-estimés) → EVE allégé (payload, packet, metadata, HTTP) et contrôlé par `check`.
