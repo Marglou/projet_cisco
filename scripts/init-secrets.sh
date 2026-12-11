@@ -64,8 +64,12 @@ cat > ssh_config <<EOF
 Host *
   IdentityFile "$SECRETS_DIR/admin_ed25519"
   IdentitiesOnly yes
-  UserKnownHostsFile "$SECRETS_DIR/known_hosts"
+  # VM du lab éphémères (rebuild) : on n'épingle pas leur clé d'hôte, sinon un rebuild la change
+  # et SSH refuserait (« Host key verification failed »). L'ancre de confiance reste la clé admin
+  # + PermitOpen côté bastion ; le réseau du lab est isolé. Voir docs/limites-backlog.md (L-10).
+  UserKnownHostsFile /dev/null
   StrictHostKeyChecking accept-new
+  LogLevel ERROR
   ConnectTimeout 8
 
 Host lab-bastion

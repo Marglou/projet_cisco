@@ -12,7 +12,8 @@
 | L-06 | pfSense installée et restaurée à la main (MI-01/02) | Reconstruction non totalement automatique | Inventoriée ; vérifiée par `pfsense_config.py check` et `validate.sh` |
 | L-07 | La DMZ peut inonder ou falsifier ses propres journaux Nginx | Bruit, fausses pistes | Ne peut pas usurper pfSense (OBS-02) ; limitation de débit à étudier |
 | L-08 | Certificat Nginx autosigné, pas de HSTS | Pas d'authentification du serveur | Normal pour un lab |
-| L-09 | Image DVWA en `latest` tant qu'elle n'est pas épinglée par digest | Dérive silencieuse | Épingler avant la release |
+| L-09 | ~~Image DVWA en `latest`~~ | Dérive silencieuse | **Résolu** : image épinglée par digest (`services/dmz/compose.yaml`) |
+| L-10 | Les clés d'hôte SSH des VM ne sont pas épinglées (`UserKnownHostsFile /dev/null`) | MITM SSH non détecté | Assumé : VM éphémères (un `rebuild` change la clé d'hôte, l'épinglage casserait l'admin) ; réseau isolé, ancre de confiance = clé admin + `PermitOpen`. Révélé par REP-01 au premier `rebuild` |
 
 ## Backlog résiduel (améliorations proposées)
 - Zone « données » dédiée pour MariaDB (3ᵉ zone interne) et zone MGMT pour l'observabilité.

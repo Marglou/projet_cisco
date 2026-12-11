@@ -22,6 +22,7 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions sém
 - Image DVWA épinglée par digest (`@sha256:563ed76f…`) au lieu de `:latest` : déploiement déterministe (reproductibilité). Surcharge possible via `DVWA_IMAGE`.
 
 ### Corrigé (première exécution réelle, 2026-12-11)
+- Clés d'hôte SSH : `make rebuild` (REP-01) échouait (bastion « Host key verification failed ») car `known_hosts` épinglait des clés que le rebuild régénère → `ssh_config` admin en `UserKnownHostsFile /dev/null` (limite L-10). 60/60 rétabli après rebuild.
 - Suricata : alertes HTTP tronquées par syslog (~1024 octets, JSON invalide, panneaux sous-estimés) → EVE allégé (payload, packet, metadata, HTTP) et contrôlé par `check`.
 - validate : TEST-10.b dépendait de la requête malveillante, qui n'atteint plus Nginx en IPS → nonce porté par la requête légitime.
 - Bastion : healthcheck `pgrep -x sshd` toujours en échec (titre de processus réécrit) → `nc -z 127.0.0.1 2222`.
