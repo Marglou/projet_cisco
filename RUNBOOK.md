@@ -40,4 +40,7 @@ Toute modification passe par une branche, une PR (modèle : objet, impact sécur
 - Fuite suspectée dans git : rotation immédiate, puis nettoyage de l'historique.
 
 ## Preuves pour une soutenance ou une passation
-`make reset && make validate` puis copier `evidence/runs/<date>/report.md` dans `evidence/releases/<tag>/`.
+`make release TAG=v1.0` : lance une validation fraîche et rassemble toutes les preuves
+(validation, idempotence, rebuild/REP-01, versions, config.xml, scénarios) dans
+`evidence/releases/<TAG>/RELEASE.md`. Le script **ne crée pas le tag** : il affiche la commande
+`git tag -a … && git push origin …` à lancer une fois les PR fusionnées et `0 FAIL` obtenu.
