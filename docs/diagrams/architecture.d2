@@ -1,0 +1,109 @@
+# Architecture réseau du lab — 3 zones, tout flux inter-zones traverse pfSense
+# Rendu : d2 --layout elk architecture.d2 architecture.svg
+direction: right
+
+classes: {
+  zone: {
+    style: {
+      stroke-width: 2
+      font-size: 18
+      bold: true
+      fill: transparent
+    }
+  }
+  svc: {
+    style: {
+      border-radius: 8
+      fill: "#eef4fb"
+      stroke: "#2b6cb0"
+    }
+  }
+  obs: {
+    style: {
+      border-radius: 8
+      fill: "#eefaf3"
+      stroke: "#2f855a"
+    }
+  }
+  attacker: {
+    style: {
+      border-radius: 8
+      fill: "#fdecec"
+      stroke: "#c53030"
+    }
+  }
+  usage: {
+    style: {
+      stroke: "#2b6cb0"
+      font-size: 13
+    }
+  }
+  sortie: {
+    style: {
+      stroke: "#718096"
+      stroke-dash: 4
+      font-size: 13
+    }
+  }
+}
+
+wan: "WAN  ·  192.168.100.0/24  —  Internet simulé" {
+  class: zone
+  style.stroke: "#c53030"
+  kali: "Kali — attaquant\n.50" { class: attacker }
+}
+
+pf: "pfSense + Suricata\nWAN .2  ·  LAN .254  ·  DMZ .254\n(IPS inline WAN / IDS DMZ)" {
+  style: {
+    border-radius: 10
+    fill: "#fff7e6"
+    stroke: "#b7791f"
+    font-size: 16
+    bold: true
+    multiple: true
+  }
+}
+
+dmz: "DMZ  ·  10.10.10.0/24" {
+  class: zone
+  style.stroke: "#2b6cb0"
+  vmd: "vm-dmz  .10  (Docker)" {
+    style.fill: "#f7fafc"
+    nginx: "Nginx  :80/:443\n(seul service publié)" { class: svc }
+    dvwa: "DVWA\n(aucun port publié)" { class: svc }
+    alloyd: "Alloy (agent)" { class: obs }
+  }
+}
+
+lan: "LAN  ·  192.168.56.0/24" {
+  class: zone
+  style.stroke: "#2f855a"
+  vml: "vm-lan  .10  (Docker)" {
+    style.fill: "#f7fafc"
+    db: "MariaDB  :3306" { class: svc }
+    bastion: "Bastion SSH  :2222\n(clé seule, rebond unique)" { class: svc }
+    alloyr: "Alloy relais\n:3500 push · :1514 syslog" { class: obs }
+    loki: "Loki\n(non publié)" { class: obs }
+    graf: "Grafana  :3000" { class: obs }
+  }
+  admin: "Poste admin = hôte\n.1" {
+    style: { border-radius: 8; fill: "#edf2f7"; stroke: "#4a5568" }
+  }
+}
+
+# Flux d'usage (pleins)
+wan.kali -> pf: "HTTP/HTTPS\nNAT-01/02" { class: usage }
+pf -> dmz.vmd.nginx: "80/443" { class: usage }
+dmz.vmd.nginx -> dmz.vmd.dvwa: "proxy" { class: usage }
+lan.admin -> lan.vml.bastion: "SSH 2222" { class: usage }
+lan.admin -> lan.vml.graf: "3000 (auth)" { class: usage }
+
+# Seuls flux sortant d'une zone vers une zone plus sensible (pointillés)
+dmz.vmd.dvwa -> lan.vml.db: "3306 — DMZ-01" { class: sortie }
+dmz.vmd.alloyd -> lan.vml.alloyr: "3500 push — DMZ-02" { class: sortie }
+pf -> lan.vml.alloyr: "syslog 1514" { class: sortie }
+lan.vml.bastion -> dmz.vmd: "22 — LAN-04" { class: sortie }
+
+# Chaîne d'observabilité interne au LAN
+lan.vml.alloyr -> lan.vml.loki: "push" { class: obs }
+lan.vml.loki -> lan.vml.graf: "lecture" { class: obs }

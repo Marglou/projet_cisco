@@ -1,5 +1,61 @@
 # RUNBOOK — exploitation du PoC
 
+## Aide-mémoire des commandes
+
+> Toutes les commandes `make` se lancent depuis la racine du dépôt. pfSense doit
+> tourner **avant** `make up` : c'est la passerelle des VM.
+
+### Première mise en route (une seule fois)
+```bash
+# Prérequis hôte : VirtualBox, Vagrant, rsync, ssh, curl, jq, make, python3+PyYAML, openssl
+make secrets                              # génère .secrets/ (clés, mots de passe)
+make pfsense-vm ISO=/chemin/pfSense.iso   # crée la VM pare-feu
+# → installer + configurer pfSense à la main : voir infra/pfsense/README.md
+make up                                   # crée vm-lan, vm-dmz, kali (20–30 min la 1re fois)
+make deploy                               # déploie les conteneurs (MariaDB, Nginx, DVWA, bastion, observabilité)
+make validate                             # lance les 60 contrôles → evidence/runs/<date>/report.md
+```
+
+### Lancer (au quotidien)
+```bash
+VBoxManage startvm lab-pfsense --type headless        # démarrer le pare-feu
+until ping -c1 -W2 192.168.56.254 >/dev/null; do sleep 5; done   # attendre qu'il réponde
+make up            # démarre/relance vm-lan, vm-dmz, kali (les conteneurs repartent seuls)
+make validate      # vérifier que tout est conforme (60/60 attendu)
+```
+
+### Utiliser
+```bash
+make s1            # scénario 1 — segmentation (preuves dans evidence/scenarios/s1/)
+make s2            # scénario 2 — détection puis blocage inline (IDS→IPS)
+make s2-compare    # tableau avant/après du scénario 2
+make s3            # scénario 3 — compromission DVWA (demande une confirmation : action offensive)
+make remediation   # boucle casser → réparer du filtrage de sortie (SEC-06)
+make idempotence   # re-déploiement sans dérive (3/3 attendu)
+make reset         # réinitialise la base DVWA après un test destructif
+```
+Grafana : `http://192.168.56.10:3000` (admin / `GRAFANA_ADMIN_PASSWORD` dans `.secrets/lan.env`),
+tableau « Lab Security », panneau « Chronologie corrélée ».
+Admin DMZ : `ssh -F .secrets/ssh_config lab-dmz-admin`. pfSense : `https://192.168.56.254` (depuis l'hôte).
+
+### Fermer
+```bash
+vagrant halt                                   # éteint vm-lan, vm-dmz, kali
+VBoxManage controlvm lab-pfsense acpipowerbutton   # éteint le pare-feu en dernier
+```
+Pour tout détruire et repartir de zéro (les VM se recréent au prochain `make up`) :
+```bash
+vagrant destroy -f     # supprime les 3 VM Linux (pfSense conservée)
+make rebuild           # détruit, reconstruit, redéploie et re-valide (preuve REP-01)
+```
+
+### Régénérer le rapport PDF
+```bash
+make rapport           # diagrammes .d2 → PDF + compilation docs/rapport.tex → docs/rapport.pdf
+```
+
+---
+
 ## Démarrer / arrêter
 1. `VBoxManage startvm lab-pfsense --type headless` ; attendre ~1 min (`https://192.168.56.254` répond).
 2. `vagrant up vm-lan vm-dmz` (et `kali` pour les tests). Les conteneurs redémarrent seuls.

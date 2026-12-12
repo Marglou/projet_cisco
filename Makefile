@@ -3,7 +3,7 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 .PHONY: help secrets pfsense-vm up deploy validate all reset reset-full rebuild idempotence \
-        s1 s2 s2-compare s3 remediation release lint policy halt destroy
+        s1 s2 s2-compare s3 remediation release rapport lint policy halt destroy
 
 help: ## Affiche cette aide
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -43,6 +43,9 @@ remediation: ## Boucle rejouable casser->réparer sur le filtrage de sortie (SEC
 release: ## Rassemble les preuves d'une version dans evidence/releases/<TAG>/ (ne crée pas le tag). Ex. make release TAG=v1.0
 	@test -n "$(TAG)" || { echo "usage: make release TAG=v1.0"; exit 2; }
 	./scripts/release.sh $(TAG)
+
+rapport: ## Régénère docs/rapport.pdf (diagrammes D2 + LaTeX)
+	./scripts/build-rapport.sh
 
 reset: ## Remet les services dans un état connu (base DVWA réinitialisée)
 	./scripts/reset.sh

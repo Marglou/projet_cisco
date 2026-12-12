@@ -1,0 +1,538 @@
+\documentclass[11pt,a4paper]{report}
+
+% ---------- Encodage & langue ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+
+% ---------- Mise en page ----------
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage{graphicx}
+\usepackage{rotating}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+% ---------- Couleurs (accordées aux diagrammes) ----------
+\definecolor{accent}{HTML}{2B6CB0}
+\definecolor{green}{HTML}{2F855A}
+\definecolor{amber}{HTML}{B7791F}
+\definecolor{red}{HTML}{C53030}
+\definecolor{slate}{HTML}{4A5568}
+\definecolor{lightbg}{HTML}{F5F7FA}
+
+% ---------- En-têtes / pieds ----------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancyhead[L]{\small\textcolor{slate}{Lab réseau sécurisé reproductible}}
+\fancyhead[R]{\small\textcolor{slate}{Cisco Security — M2}}
+\fancyfoot[C]{\small\thepage}
+
+% ---------- Styles de titres ----------
+\titleformat{\chapter}[hang]{\LARGE\bfseries\color{accent}}{\thechapter.}{0.5em}{}
+\titlespacing{\chapter}{0pt}{4pt}{10pt}
+\titleformat{\section}{\large\bfseries\color{slate}}{\thesection}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+
+% ---------- Raccourcis ----------
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcommand{\req}[1]{\textbf{\textcolor{accent}{#1}}}
+\newcommand{\ok}{\textcolor{green}{\textbf{PASS}}}
+\newcommand{\ko}{\textcolor{red}{\textbf{FAIL}}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\setlist{itemsep=2pt,topsep=3pt}
+
+% ============================================================
+\begin{document}
+
+% ---------- Page de titre ----------
+\begin{titlepage}
+\centering
+\vspace*{2cm}
+{\Huge\bfseries\color{accent} Lab réseau sécurisé reproductible\par}
+\vspace{0.6cm}
+{\Large WAN / DMZ / LAN — pfSense, Suricata, Docker\par}
+\vspace{0.3cm}
+{\large Services étudiés : SSH \textbullet{} Nginx \textbullet{} DVWA \textbullet{} MariaDB\par}
+\vspace{2cm}
+
+\begin{tabular}{rl}
+\textbf{Projet} & Cisco Security — Master 2 \\[4pt]
+\textbf{Équipe} & \textit{[noms à compléter]} \\[4pt]
+\textbf{Dépôt} & \code{projet\_cisco} \\[4pt]
+\textbf{Date} & \today \\
+\end{tabular}
+
+\vfill
+{\large\bfseries Rapport de projet\par}
+\vspace{0.4cm}
+\begin{minipage}{0.8\textwidth}
+\centering\small\itshape
+« Risque → Exigence → Contrôle → Test → Preuve → Statut » : chaque mesure de
+sécurité de ce rapport est reliée à une preuve horodatée produite par le dépôt.
+La sécurité du lab n'est pas affirmée, elle est démontrée — 60 contrôles
+automatisés verts, deux boucles de remédiation complètes, et une
+reproductibilité prouvée par reconstruction.
+\end{minipage}
+\vfill
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================
+\chapter{Résumé exécutif}
+
+Le projet construit un petit système d'information cloisonné en trois zones
+(WAN, DMZ, LAN), \textbf{entièrement reconstructible par le code}, et en
+démontre la sécurité par des \textbf{tests automatisés} produisant des
+\textbf{preuves horodatées}. L'application vulnérable DVWA, servie par Nginx en
+DMZ, s'appuie sur une base MariaDB au LAN ; l'administration passe par un
+bastion SSH. Un pare-feu pfSense porte la segmentation et Suricata l'inspection
+(IDS puis IPS). La chaîne d'observabilité Alloy → Loki → Grafana fournit les
+preuves.
+
+\vspace{4pt}
+\noindent\textbf{Résultats vérifiés} (dernier état du lab) :
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\textwidth}{L{7.3cm} l X}
+\toprule
+\textbf{Indicateur} & \textbf{Résultat} & \textbf{Preuve} \\
+\midrule
+Suite de validation complète & \ok{} 60 / 60 & \code{evidence/runs/.../report.md} \\
+Idempotence (re-déploiement sans dérive) & \ok{} 3 / 3 & \code{evidence/runs/idempotence-*.md} \\
+Reproductibilité REP-01 (détruire + reconstruire) & \ok{} identique & \code{rebuild.sh} \\
+S1 — segmentation & \ok{} 33 / 0 & \code{evidence/scenarios/s1/} \\
+S2 — détection puis blocage inline & boucle IDS→IPS & \code{evidence/scenarios/s2/} \\
+S3 — compromission DVWA et confinement & \ok{} 15 / 0 & \code{evidence/scenarios/s3/} \\
+Remédiation rejouable SEC-06 & \ok{} 4 / 0 & \code{evidence/scenarios/remediation/} \\
+Secrets dans le dépôt & aucun & CI \code{secrets}, \code{policy} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent Ce rapport est autonome ; il renvoie aux documents de détail du dépôt
+(\code{docs/architecture.md}, \code{risques-exigences.md}, \code{decisions.md},
+\code{scenarios.md}, \code{reproductibilite.md}, \code{limites-backlog.md}) pour
+les développements complets.
+
+% ============================================================
+\chapter{Contexte et objectifs}
+
+\section{Cadre}
+Le sujet demande un PoC de système sécurisé, cloisonné et observable, dont la
+sécurité est \emph{prouvée}. Quatre services sont étudiés en profondeur :
+\textbf{SSH} (administration), \textbf{Nginx} (exposition), \textbf{DVWA}
+(application cible, volontairement vulnérable) et \textbf{MariaDB} (données).
+
+\section{Objectifs de sécurité}
+\begin{enumerate}[label=\textbf{O\arabic*.}]
+  \item \textbf{Cloisonner} : aucun accès direct d'Internet vers les services internes ; tout flux inter-zones traverse le pare-feu.
+  \item \textbf{Durcir} chaque service selon le moindre privilège.
+  \item \textbf{Détecter puis bloquer} une attaque applicative, sans couper le trafic légitime.
+  \item \textbf{Observer} : toute action laisse une trace corrélable et infalsifiable par la source.
+  \item \textbf{Reproduire} : reconstruction à l'identique par le code, sans secret dans le dépôt.
+\end{enumerate}
+
+\section{Méthode}
+La démarche relie chaque mesure à une preuve, selon la chaîne ci-dessous. Toute
+preuve absente ou tout écart déclenche la boucle de remédiation
+(chapitre~\ref{chap:scenarios}).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{diagrams/chaine-preuve.pdf}
+\caption{Chaîne méthodologique Risque → Statut, bouclée par la remédiation.}
+\end{figure}
+
+% ============================================================
+\chapter{Architecture}
+\label{chap:archi}
+
+\section{Principe de cloisonnement}
+Trois zones, \textbf{une seule interface réseau de zone par machine
+virtuelle}. Comme chaque VM n'a qu'une patte dans sa zone, \textbf{tout flux
+inter-zones traverse pfSense}, qui applique le filtrage et l'inspection
+Suricata. Les services exposés vivent en DMZ ; les données et l'administration
+restent au LAN, zone la plus sensible.
+
+\begin{itemize}
+  \item \textbf{WAN} \code{192.168.100.0/24} — « Internet simulé » (NAT Network VirtualBox), où se trouve l'attaquant Kali \code{.50}.
+  \item \textbf{DMZ} \code{10.10.10.0/24} (réseau interne) — \code{vm-dmz .10} héberge Nginx + DVWA.
+  \item \textbf{LAN} \code{192.168.56.0/24} (host-only) — \code{vm-lan .10} héberge MariaDB, le bastion, et la pile d'observabilité ; le poste d'administration est l'hôte \code{.1}.
+  \item pfSense relie les trois : \code{WAN .2 / LAN .254 / DMZ .254}.
+\end{itemize}
+
+\noindent Source unique du plan d'adressage : le fichier \code{lab.conf}, lu par
+tous les scripts.
+
+\section{Flux autorisés}
+La figure~\ref{fig:archi} (page suivante) montre les flux. Les flèches pleines
+sont les flux d'usage ; les pointillés sont les \textbf{seuls} flux qui sortent
+d'une zone vers une zone plus sensible — chacun porte l'identifiant de la règle
+pfSense qui l'autorise. Tout le reste est refusé par défaut.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+\textbf{Règle} & \textbf{Flux} & \textbf{Justification} \\
+\midrule
+NAT-01/02 & WAN → Nginx \code{80/443} & Seule exposition publique \\
+DMZ-01 & DVWA → MariaDB \code{3306} & Accès applicatif à sa base \\
+DMZ-02 & Alloy DMZ → relais \code{3500} & Envoi de journaux en écriture seule \\
+DMZ-99 & DMZ → LAN (reste) & \textbf{Bloc explicite} anti-rebond \\
+LAN-04 & Bastion → DMZ \code{22} & Administration par rebond unique \\
+— & syslog pfSense → relais \code{1514} & Journaux pare-feu vers Loki \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Défense en profondeur}
+pfSense ne distingue pas deux conteneurs d'une même VM (même adresse IP). La
+restriction \emph{par conteneur} est donc portée par l'hôte, via un filtrage de
+sortie \code{iptables} dans la chaîne \code{DOCKER-USER} (décision SDR-005). On
+a ainsi deux couches : le pare-feu entre zones, et le filtrage par conteneur sur
+chaque VM.
+
+\begin{sidewaysfigure}
+\centering
+\includegraphics[width=\textheight]{diagrams/architecture.pdf}
+\caption{Architecture du lab. Flux d'usage (pleins) et flux sortant vers une
+zone plus sensible (pointillés, avec l'identifiant de règle pfSense). Loki n'est
+pas publié ; le relais Alloy n'accepte que l'écriture.}
+\label{fig:archi}
+\end{sidewaysfigure}
+
+% ============================================================
+\chapter{Analyse de risque et exigences}
+
+\section{Actifs}
+Données applicatives (MariaDB, LAN), capacité d'administration (bastion,
+pfSense, VM), journaux (Loki, LAN), service exposé (Nginx/DVWA, DMZ), et la
+configuration versionnée avec ses secrets (dépôt / poste admin).
+
+\section{Risques retenus}
+Cinq risques, ceux qui justifient les contrôles mis en œuvre.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\textwidth}{c X l}
+\toprule
+\textbf{ID} & \textbf{Événement redouté} & \textbf{Exigences} \\
+\midrule
+R1 & Un attaquant d'Internet atteint directement un service interne & SEC-01, SEC-02 \\
+R2 & L'application exposée est compromise et sert de tremplin vers le LAN & SEC-03, SEC-05, SEC-06 \\
+R3 & L'administration est usurpée (mot de passe deviné, accès direct) & SEC-04/07/08, MGMT-01 \\
+R4 & Une attaque passe inaperçue, ou les traces sont lues/falsifiées & DET-01/02, OBS-01/02 \\
+R5 & Le PoC n'est pas reconstructible, ou un secret fuit dans le dépôt & REP-01, REP-02 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{Exigences → contrôle → test → statut}
+Le tableau complet figure en annexe~\ref{ann:exigences}. Toutes les exigences
+couvertes par la suite automatique sont au statut \ok{} dans le dernier
+rapport, à l'exception notable de \req{DET-02} (blocage inline), qui était
+\ko{} attendu en IDS et devient \ok{} après la remédiation du chapitre~
+\ref{chap:scenarios}.
+
+% ============================================================
+\chapter{Décisions structurantes (SDR)}
+
+Les décisions de sécurité sont tracées dans \code{docs/decisions.md} sous forme
+de \emph{Security Decision Records}. Les six retenues :
+
+\begin{description}[leftmargin=1.6cm,style=nextline]
+  \item[SDR-001] \textbf{MariaDB au LAN, pas en DMZ.} La base n'est jamais directement exposée ; seul le flux applicatif DVWA → \code{3306} la traverse. Le risque résiduel (une application compromise lit sa propre base) est assumé et borné.
+  \item[SDR-002] \textbf{Journaux en écriture seule.} Le relais Alloy n'accepte que le \emph{push}, Loki n'est pas publié, et le label \code{ingest} est imposé côté serveur : une DMZ compromise ne peut ni lire ni falsifier les journaux pare-feu.
+  \item[SDR-003] \textbf{Inspection en clair sur le port 80.} Suricata voit le HTTP, pas le HTTPS. Limite assumée, compensée par le confinement (voir S3).
+  \item[SDR-004] \textbf{NIC de gestion verrouillée.} L'interface NAT de Vagrant ne doit pas contourner pfSense (exigence MGMT-01) : route et filtrage la neutralisent.
+  \item[SDR-005] \textbf{Filtrage de sortie par conteneur.} Porté sur l'hôte, car pfSense ne distingue pas deux conteneurs d'une même VM.
+  \item[SDR-006] \textbf{IPS inline plutôt que « legacy ».} Pour bloquer au paquet sans bannir toute une adresse source, et donc sans couper le trafic légitime partageant cette adresse.
+\end{description}
+
+% ============================================================
+\chapter{Durcissement par service}
+
+\section{Nginx — exposition maîtrisée (SEC-02)}
+Nginx est le \textbf{seul service publié} ; DVWA ne publie aucun port et n'est
+joignable qu'au travers du proxy. Mesures : \code{server\_tokens off} (pas de
+numéro de version), refus des pages d'installation (\code{setup.php}) depuis le
+WAN, en-têtes de sécurité, TLS côté WAN.
+\emph{Preuve} : \code{nmap} ne voit que \{80, 443\} ; \code{setup.php} renvoie
+\textbf{403} ; l'en-tête \code{Server} ne porte pas de version (TEST-02, tous
+\ok{}).
+
+\section{DVWA — surface d'attaque confinée}
+DVWA est vulnérable \emph{par conception} : la sécurité ne porte pas sur
+l'application mais sur son \textbf{confinement}. L'image est \textbf{épinglée par
+digest} (\code{ghcr.io/digininja/dvwa@sha256:563ed76f…}) pour un déploiement
+déterministe ; aucune donnée réelle n'y réside ; le rayon d'action d'une
+compromission est plafonné par SEC-05 et SEC-06 (voir S3, §\ref{sec:s3}).
+
+\section{MariaDB — moindre privilège (SEC-05)}
+Le compte applicatif est \textbf{lié à l'adresse IP} du conteneur DVWA et ses
+droits sont \textbf{limités à sa seule base}. Pas de privilège \code{FILE}, donc
+\code{LOAD\_FILE()} échoue ; \code{mysql.user} est illisible ; le compte root est
+refusé depuis l'extérieur. L'audit est activé.
+\emph{Preuve} : \code{SHOW GRANTS}, \code{LOAD\_FILE} à NULL, et la tentative
+root tracée dans le journal d'audit (TEST-07).
+
+\section{SSH / bastion — point d'entrée unique (SEC-04, MGMT-01)}
+L'administration de la DMZ passe par un \textbf{bastion SSH conteneurisé}, en
+\textbf{clé seule} (mot de passe refusé), avec \code{AllowUsers} restreint et un
+rebond limité à une seule destination (\code{PermitOpen}). La NIC de gestion
+Vagrant est verrouillée pour ne pas contourner pfSense.
+\emph{Preuve} : le mot de passe est refusé, un rebond hors destination autorisée
+reçoit « administratively prohibited », et la connexion est tracée côté sshd
+(TEST-06, TEST-09).
+
+\section{Réseau — segmentation et sorties (SEC-01/03/06/07)}
+pfSense refuse implicitement WAN → LAN, limite DMZ → LAN à \code{3306}/\code{3500}
+depuis \code{vm-dmz}, et n'autorise aucun \code{LAN → any}. Sur chaque VM, le
+filtrage de sortie par conteneur (\code{LAB-EGRESS} dans \code{DOCKER-USER})
+journalise les rejets sous le préfixe \code{LAB-EGRESS-DROP}.
+
+\paragraph{Politique vérifiée.} La politique pfSense est \textbf{déclarée} dans
+\code{infra/pfsense/policy.yaml} et \textbf{vérifiée} contre le \code{config.xml}
+exporté, par l'outil \code{tools/pfsense\_config.py}. L'intention est donc
+versionnée et revue, et toute dérive est détectée. Lors de la configuration
+initiale, l'outil a détecté de \emph{vrais} écarts de saisie (ports du NAT, alias
+NTP confondu avec HTTPS, blocage des réseaux privés resté actif), qui ont été
+corrigés — première illustration de la boucle test → écart → correction.
+
+% ============================================================
+\chapter{Détection et observabilité}
+
+\section{Chaîne d'observabilité}
+Agents \textbf{Grafana Alloy} sur chaque VM → \textbf{Loki} (non publié) →
+\textbf{Grafana}. Le relais DMZ est en \textbf{écriture seule} et le label
+\code{ingest} est \textbf{imposé côté serveur}, donc infalsifiable par la source
+(OBS-02, SDR-002). Chaque action de test porte un \emph{nonce} que l'on retrouve
+dans Nginx, l'audit MariaDB et le pare-feu hôte, et que le panneau « Chronologie
+corrélée » de Grafana rassemble (OBS-01, TEST-10).
+
+\section{Suricata}
+WAN en \textbf{IPS inline}, DMZ en \textbf{IDS}. Les règles personnalisées sont
+versionnées (\code{infra/pfsense/\allowbreak suricata/custom.rules}) :
+
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+\textbf{SID} & \textbf{Action} & \textbf{Objet} \\
+\midrule
+9000001–9000004 & \code{drop} & Attaques web (injection SQL, etc.) — WAN inline \\
+9000010 & \code{alert} & Tentative de rebond DMZ → LAN — surveillance DMZ \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Écart trouvé en cherchant la preuve.} Les alertes Suricata étaient
+\textbf{tronquées par syslog} (charge utile et métadonnées trop volumineuses).
+Elles ont été allégées, et le vérificateur refuse désormais une configuration
+qui les tronquerait — un défaut d'observabilité qui, sans cette vérification,
+aurait silencieusement sous-estimé les attaques web.
+
+% ============================================================
+\chapter{Scénarios et boucle de remédiation}
+\label{chap:scenarios}
+
+Les trois scénarios et leurs interprétations complètes figurent dans
+\code{docs/scenarios.md}. Toute action offensive est précédée d'une
+\textbf{validation humaine} (garde-fou interactif de \code{make s3}), et reste
+confinée au lab isolé.
+
+\section{S1 — Segmentation (33 / 0)}
+Démontre que le cloisonnement tient : depuis le WAN, Kali n'atteint que
+\code{80/443} ; la DMZ ne joint que \code{3306}/\code{3500} ; le LAN n'a pas de
+sortie libre. L'interprétation explique \emph{quelle couche arrête quoi} : les
+blocages inter-zones apparaissent dans \code{filterlog} (pfSense), tandis que les
+blocages de sortie par conteneur apparaissent dans le journal hôte
+\code{LAB-EGRESS-DROP} — certaines tentatives n'atteignent donc jamais pfSense,
+ce qui est le comportement attendu (SDR-005).
+
+\section{S2 — Détection puis blocage inline : la boucle principale (DET-02)}
+C'est la boucle de remédiation demandée par le sujet, appliquée à l'exigence de
+blocage. Elle part d'un test en échec (IDS : l'attaque est \emph{détectée} mais
+pas \emph{bloquée}) et aboutit à un test vert (IPS inline).
+
+\begin{center}
+\renewcommand{\arraystretch}{1.3}
+\begin{tabularx}{\textwidth}{X c c}
+\toprule
+ & \textbf{Avant (IDS)} & \textbf{Après (IPS inline)} \\
+\midrule
+Injection SQL depuis Kali & servie (HTTP 302) & \textbf{jetée (aucune réponse)} \\
+Action Suricata & \code{allowed} (em0 + em2) & \textbf{\code{blocked}} (em0 seul) \\
+Trafic légitime & HTTP 200 & HTTP 200 (intact) \\
+Bilan validation & 59 / 1 & \textbf{60 / 0} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\noindent La correction (\code{policy.yaml : wan: ips\_inline} ; règles passées en
+\code{drop}) a été appliquée, re-déployée, re-testée et \textbf{non-régressée}.
+En chemin, la bascule a cassé un autre test (TEST-10.b, qui s'appuyait sur la
+requête malveillante désormais bloquée) : il a été corrigé pour porter le
+\emph{nonce} sur la requête légitime — illustration concrète de l'utilité de la
+non-régression, une correction de sécurité ayant cassé un test voisin. Le choix
+inline vs legacy est argumenté dans SDR-006 : seul l'inline bloque au paquet
+sans bannir toute l'adresse source, condition pour ne pas couper le trafic
+légitime (exigence DET-02).
+
+\begin{figure}[h]
+\centering
+\includegraphics[height=0.74\textheight]{diagrams/remediation.pdf}
+\caption{La boucle de remédiation appliquée en S2, de l'échec du test à la
+non-régression, incluant l'étape COMMIT / PR.}
+\end{figure}
+
+\section{S3 — Compromission de DVWA et confinement (15 / 0)}
+\label{sec:s3}
+Attaque réaliste depuis Kali à travers l'application. L'attaquant exploite DVWA
+et lit \textbf{sa propre base} (butin assumé, SDR-001), \textbf{mais tout le
+reste est barré} : \code{LOAD\_FILE} à NULL, \code{mysql.user} illisible, root
+refusé (SEC-05) ; les rebonds vers sshd, bastion, Grafana, Loki, l'admin pfSense
+et Internet sont coupés par l'hôte (SEC-06). Point clé pour la soutenance :
+l'attaque en \textbf{HTTPS est invisible à Suricata} (SDR-003) — ce n'est donc
+pas la détection mais le \textbf{confinement} qui limite la casse. L'intrusion
+reste \textbf{tracée} : adresse réelle de Kali dans Nginx, rejets
+\code{LAB-EGRESS-DROP} sur \code{vm-dmz}, tentative root dans l'audit MariaDB.
+
+\section{Remédiation rejouable SEC-06 (4 / 0)}
+En complément de S2 (dont la bascule IDS→IPS reste manuelle côté pfSense), un
+couple \textbf{casser → réparer} indépendant du pare-feu : \code{break-egress.sh}
+efface la liste blanche de sortie (incident réaliste), la preuve montre l'écart
+(le conteneur joint alors Internet), puis \code{fix-egress.sh} \textbf{relance le
+service versionné} \code{lab-docker-egress} — la correction vient du dépôt, pas
+d'un bricolage. Un garde-fou rétablit toujours le filtrage en fin d'exécution.
+Cette boucle est démontrable en direct, sans toucher à pfSense.
+
+% ============================================================
+\chapter{Automatisation et reproductibilité}
+
+\section{Infrastructure as Code}
+VirtualBox + Vagrant pour les VM Linux (provisioning scripté) ; pfSense créée
+par script puis configurée une fois et \textbf{versionnée via son
+\code{config.xml}}. Les interventions manuelles sont recensées et minimisées
+(\code{docs/reproductibilite.md}) : installation depuis l'ISO (MI-01, 10 min) et
+restauration du \code{config.xml} (MI-02, 5 min). Les services tournent en
+\textbf{Docker Compose, images épinglées}.
+
+\section{Orchestrateur \texttt{make}}
+\code{make up / deploy / validate / idempotence / rebuild}, plus
+\code{make s1 / s2 / s2-compare / s3 / remediation / release}. Un même point
+d'entrée pour déployer, prouver et rejouer.
+
+\section{Idempotence et reproductibilité}
+\begin{itemize}
+  \item \textbf{Idempotence} (3/3) : re-déploiement sans changement — identifiants de conteneurs inchangés, base DVWA préservée, règles de pare-feu identiques.
+  \item \textbf{REP-01} : \code{rebuild.sh} détruit et reconstruit les 3 VM Linux, redéploie, revalide et compare au rapport de référence. Le \emph{premier} rebuild a \textbf{échoué} et révélé un vrai défaut : les clés d'hôte SSH des VM, régénérées à la reconstruction, étaient épinglées côté poste admin (« Host key verification failed »). Après correctif (clés d'hôte des VM éphémères non épinglées, limite L-10 documentée), le second rebuild donne des \textbf{rapports identiques}. La reproductibilité est donc \emph{prouvée par l'échec puis la correction}, non simplement affirmée.
+  \item \textbf{REP-02 / secrets} : \code{.gitignore}, \code{sanitize} du \code{config.xml} (placeholders \code{\_\_LAB\_…\_\_}), et \code{gitleaks} en CI avec allowlist des seules données de test synthétiques. \textbf{Aucun secret} dans le dépôt ni son historique.
+\end{itemize}
+
+\section{Intégration continue}
+La CI enchaîne ShellCheck, yamllint, hadolint, validation des configurations,
+conformité de \code{policy.yaml}, \code{gitleaks}, et un scan Trivy informatif.
+
+% ============================================================
+\chapter{Usage de l'IA, limites et conclusion}
+
+\section{Usage de l'IA — critique et borné}
+Conformément au sujet, l'IA a assisté sur trois axes (automatisation, robustesse
+défensive, scénarios de sécurité), mais \textbf{chaque action sur
+l'infrastructure a été validée par un humain} et \textbf{démontrée par les
+tests}. Le PoC est reconstructible \textbf{sans l'historique conversationnel} :
+tout ce qui est retenu est dans le dépôt. Les propositions corrigées ou rejetées
+sont tracées dans \code{docs/ia-journal.md} et dans \code{CHANGELOG.md} (sonde du
+bastion, chemin de données d'Alloy, troncature syslog, clés d'hôte REP-01).
+
+\section{Limites et risques résiduels assumés}
+Détail et backlog dans \code{docs/limites-backlog.md}. Points assumés, chacun
+borné par un autre contrôle et tracé : flux DMZ → MariaDB en clair dans le lab ;
+sortie Internet de la DMZ nécessaire au déploiement (hors chemin d'attaque) ;
+HTTPS opaque à Suricata (SDR-003), compensé par le confinement ; poste
+d'administration situé dans le LAN (modèle de lab).
+
+\section{Conclusion}
+Le lab atteint ses objectifs : un système cloisonné, durci service par service,
+observable, dont la sécurité est \textbf{prouvée} par 60 contrôles verts, deux
+boucles de remédiation complètes, et une reproductibilité démontrée par
+reconstruction (REP-01). La démarche « Risque → Exigence → Contrôle → Test →
+Preuve » relie chaque mesure à une preuve horodatée du dépôt, et l'usage de l'IA
+y est documenté et vérifié. Les travaux restants relèvent de l'exploitation
+humaine (relecture du RUNBOOK par un tiers, exécution sur un second poste,
+étiquetage de la version de référence) et non de la construction, désormais
+complète et validée.
+
+% ============================================================
+\appendix
+\chapter{Correspondance exigence → test → preuve}
+\label{ann:exigences}
+
+{\small
+\renewcommand{\arraystretch}{1.25}
+\begin{longtable}{l L{6.6cm} l l}
+\toprule
+\textbf{Exigence} & \textbf{Contrôle} & \textbf{Test} & \textbf{Statut} \\
+\midrule
+\endhead
+SEC-01 & pfSense : blocage implicite WAN → LAN & TEST-01 & \ok \\
+SEC-02 & NAT-01/02 + durcissement Nginx & TEST-02 & \ok \\
+SEC-03 & DMZ-01/02/99 (DMZ → LAN limité) & TEST-03 & \ok \\
+SEC-04 & Bastion, \code{AllowUsers}, LAN-04 & TEST-06 & \ok \\
+SEC-05 & Privilèges MariaDB liés à l'IP & TEST-07 & \ok \\
+SEC-06 & \code{DOCKER-USER} / \code{INPUT} par conteneur & TEST-08 & \ok \\
+SEC-07 & Flux LAN explicites (pas de LAN → any) & TEST-13 & \ok \\
+SEC-08 & Grafana sans accès anonyme & TEST-14.b & \ok \\
+MGMT-01 & NIC de gestion verrouillée & TEST-09 & \ok \\
+DET-01 & Suricata SID 9000001 (détection) & TEST-04 & \ok \\
+DET-02 & Suricata inline \code{drop} (blocage) & TEST-12 & \ok{} \footnotesize(après remédiation) \\
+OBS-01 & Alloy → Loki → Grafana, nonce corrélé & TEST-10 & \ok \\
+OBS-02 & Relais push seul, \code{ingest} imposé, Loki non publié & TEST-11, 14.a & \ok \\
+REP-01 & Vagrant + deploy + validate + \code{rebuild} & TEST-05 & \ok \\
+REP-02 & \code{.gitignore}, \code{sanitize}, gitleaks & CI & \ok \\
+\bottomrule
+\end{longtable}
+}
+
+\chapter{Versions de référence}
+
+{\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{l X l}
+\toprule
+\textbf{Composant} & \textbf{Version} & \textbf{Épinglage} \\
+\midrule
+pfSense CE & 2.7.2-RELEASE (amd64), FreeBSD 14.0, build 2023-12-06 & ISO archivée \\
+Suricata (paquet pfSense) & 7.0.8\_1 & suit pfSense \\
+Box Debian & \code{debian/bookworm64} & \code{box\_version} à figer \\
+Box Kali & \code{kalilinux/rolling} & à figer \\
+Nginx & 1.28-alpine & tag \\
+DVWA & \code{ghcr.io/digininja/dvwa@sha256:563ed76f…} & digest \\
+MariaDB & 11.4 (LTS) & tag \\
+Grafana / Loki / Alloy & 12.0.0 / 3.5.0 / 1.9.0 & tags \\
+\bottomrule
+\end{tabularx}
+}
+
+\vspace{6pt}
+\noindent\footnotesize Chaque \code{deploy} écrit
+\code{evidence/versions/<horodatage>.txt} avec les digests réellement exécutés :
+c'est la référence pour figer les versions avant l'étiquetage de la release.
+
+\end{document}

@@ -1,0 +1,28 @@
+# Boucle de remédiation — méthode appliquée en S2 (IDS -> IPS)
+# Rendu : d2 --layout dagre remediation.d2 remediation.svg
+direction: down
+
+classes: {
+  step: {
+    style: { border-radius: 20; fill: "#eef4fb"; stroke: "#2b6cb0"; font-size: 14 }
+  }
+  proof: {
+    style: { border-radius: 20; fill: "#eefaf3"; stroke: "#2f855a"; font-size: 14 }
+  }
+  git: {
+    style: { border-radius: 20; fill: "#fff7e6"; stroke: "#b7791f"; font-size: 14 }
+  }
+}
+
+t:  "1. TEST\nDET-02 échoue (IDS)"            { class: step }
+e:  "2. ÉCART\ninjection servie, action=allowed" { class: step }
+p:  "3. PREUVE\nevidence/scenarios/s2/1-avant-ids" { class: proof }
+a:  "4. ANALYSE\nlegacy vs inline (SDR-006)"   { class: step }
+c:  "5. CORRECTION\npolicy.yaml: ips_inline · règles drop" { class: git }
+pr: "6. COMMIT / PR\nissue d'écart + branche dédiée" { class: git }
+r:  "7. REDÉPLOIEMENT\nconfig.xml conforme"     { class: git }
+rt: "8. RETEST\nDET-02 PASS · action=blocked"   { class: proof }
+nr: "9. NON-RÉGRESSION\n60/60 (TEST-10.b corrigé)" { class: proof }
+
+t -> e -> p -> a -> c -> pr -> r -> rt -> nr
+nr -> t: "boucle tant\nqu'un écart demeure" { style: { stroke-dash: 4; stroke: "#718096" } }
